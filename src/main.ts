@@ -312,7 +312,8 @@ btnShareX.addEventListener("click", async () => {
   const verdict = lastResultState.won ? "生還" : "壊滅";
   const title = activeSpec.world_title.slice(0, 18);
   const text = `【号外】「${title}」${verdict} 得点${lastResultState.score.toLocaleString()} #もしも号外`;
-  const intentUrl = `https://x.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(shareUrl)}`;
+  const query = `text=${encodeURIComponent(text)}&url=${encodeURIComponent(shareUrl)}`;
+  const intentUrl = `https://x.com/intent/tweet?${query}`;
 
   // In LINE's isolated WebView, prefer OS share sheet so the logged-in X app can be picked directly
   if (isLineInAppBrowser() && typeof navigator.share === "function") {
@@ -339,17 +340,17 @@ btnShareX.addEventListener("click", async () => {
       if (err instanceof DOMException && err.name === "AbortError") {
         return;
       }
-      // Fall through to x.com intent URL if OS share fails
+      // Fall through to app/web intent if OS share fails
     }
   }
 
   if (isLineInAppBrowser()) {
     const isAndroid = /Android/i.test(navigator.userAgent || "");
-    const postMessage = encodeURIComponent(`${text}\n${shareUrl}`);
     if (isAndroid) {
-      // Launch installed X Android app composer directly, with web fallback if uninstalled
-      window.location.href = `intent://post?message=${postMessage}#Intent;scheme=twitter;package=com.twitter.android;S.browser_fallback_url=${encodeURIComponent(intentUrl)};end`;
+      // Launch X Android app with standard https /intent/tweet path so text & url prefill reliably
+      window.location.href = `intent://x.com/intent/tweet?${query}#Intent;scheme=https;package=com.twitter.android;S.browser_fallback_url=${encodeURIComponent(intentUrl)};end`;
     } else {
+      const postMessage = encodeURIComponent(`${text}\n${shareUrl}`);
       window.location.href = `twitter://post?message=${postMessage}`;
     }
     return;
