@@ -22,7 +22,8 @@ export type GiantArchetype =
   | "giant_human"
   | "ufo"
   | "meteor"
-  | "insect";
+  | "insect"
+  | "black_hole";
 
 export type GiantAttackType =
   | "none"
@@ -114,6 +115,7 @@ export const GIANT_ARCHETYPES: readonly GiantArchetype[] = [
   "ufo",
   "meteor",
   "insect",
+  "black_hole",
 ];
 
 export const GIANT_ATTACK_TYPES: readonly GiantAttackType[] = [

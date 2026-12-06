@@ -81,6 +81,20 @@ interface GiantState {
   attackCooldown: number;
 }
 
+interface SuctionDebris {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  w: number;
+  h: number;
+  angle: number;
+  spin: number;
+  color: string;
+  scale: number;
+  targetIndex: number;
+}
+
 export class MoshimoGame {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
@@ -117,6 +131,7 @@ export class MoshimoGame {
   private collectibles: Collectible[] = [];
   private hazards: HazardZone[] = [];
   private giants: GiantState[] = [];
+  private suctionDebris: SuctionDebris[] = [];
 
   // Objective & stats
   private goalX = 680;
@@ -274,6 +289,7 @@ export class MoshimoGame {
     this.particles = [];
     this.hazards = [];
     this.collectibles = [];
+    this.suctionDebris = [];
 
     this.generateCityBlocks();
     this.spawnNpcs(config);
@@ -361,13 +377,22 @@ export class MoshimoGame {
     if (!g.spawn || g.archetype === "none" || g.count <= 0) return;
 
     const radius = 24 * g.scale;
-    const spawnPoints = [
-      { x: 105, y: 105 },
-      { x: 695, y: 695 },
-      { x: 695, y: 105 },
-      { x: 105, y: 695 },
-      { x: 400, y: 85 },
-    ];
+    const spawnPoints =
+      g.archetype === "black_hole"
+        ? [
+            { x: 220, y: 220 },
+            { x: 580, y: 580 },
+            { x: 580, y: 220 },
+            { x: 220, y: 580 },
+            { x: 400, y: 170 },
+          ]
+        : [
+            { x: 105, y: 105 },
+            { x: 695, y: 695 },
+            { x: 695, y: 105 },
+            { x: 105, y: 695 },
+            { x: 400, y: 85 },
+          ];
     const startOffset = Math.floor(Math.random() * spawnPoints.length);
 
     for (let i = 0; i < g.count; i++) {
@@ -486,6 +511,7 @@ export class MoshimoGame {
     this.updateNpcs(dt, config);
     this.updateGiants(dt, config);
     this.updateHazards(dt, config);
+    this.updateSuctionDebris(dt);
     this.updateObjective(dt, config);
     this.updateParticles(dt);
     this.updateWeather(dt, config);
@@ -692,8 +718,8 @@ export class MoshimoGame {
         npc.vy = -Math.abs(npc.vy) * (ai === "chaos_bounce" ? 1 : bounce);
       }
 
-      // Giant insects can crawl over buildings; others collide with buildings
-      if (!isInsect) {
+      // Giant insects can crawl over buildings; during black holes NPCs are lifted over buildings
+      if (!isInsect && config.giant_entity.archetype !== "black_hole") {
         for (const b of this.buildings) {
           if (b.destroyed) continue;
           const res = this.resolveCircleRect(npc.x, npc.y, npc.radius, b);
@@ -794,15 +820,17 @@ export class MoshimoGame {
       g.angle = Math.atan2(dy, dx);
 
       const moveSpeed =
-        archetype === "ufo"
-          ? 105
-          : archetype === "meteor"
-            ? 120
-            : archetype === "insect"
-              ? 88
-              : archetype === "mecha"
-                ? 76
-                : 68;
+        archetype === "black_hole"
+          ? 42
+          : archetype === "ufo"
+            ? 105
+            : archetype === "meteor"
+              ? 120
+              : archetype === "insect"
+                ? 88
+                : archetype === "mecha"
+                  ? 76
+                  : 68;
 
       g.vx = (dx / dist) * moveSpeed;
       g.vy = (dy / dist) * moveSpeed;
@@ -812,9 +840,9 @@ export class MoshimoGame {
       g.y = Math.max(g.radius, Math.min(WORLD_SIZE - g.radius, g.y));
 
       const prevStep = Math.floor(g.walkPhase / Math.PI);
-      g.walkPhase += dt * (archetype === "insect" ? 9 : archetype === "ufo" ? 5 : 3.2);
+      g.walkPhase += dt * (archetype === "black_hole" ? 4.5 : archetype === "insect" ? 9 : archetype === "ufo" ? 5 : 3.2);
       const curStep = Math.floor(g.walkPhase / Math.PI);
-      if (curStep !== prevStep && config.environment.camera_shake && archetype !== "ufo") {
+      if (curStep !== prevStep && config.environment.camera_shake && archetype !== "ufo" && archetype !== "black_hole") {
         this.triggerShake(0.14, 4);
       }
 
@@ -836,22 +864,39 @@ export class MoshimoGame {
         }
       }
 
-      for (const b of this.buildings) {
-        if (b.destroyed) continue;
-        if (this.resolveCircleRect(g.x, g.y, g.radius * 0.9, b)) {
-          this.destroyBuilding(b);
-        }
-      }
-
-      if (Math.hypot(this.px - g.x, this.py - g.y) < g.radius * 0.82 + this.pRadius) {
-        const nx = (this.px - g.x) / dist;
-        const ny = (this.py - g.y) / dist;
-        this.pvx += nx * 320;
-        this.pvy += ny * 320;
-        this.damagePlayer(
-          1,
-          archetype === "insect" ? "巨大女王虫に捕食された！" : "巨大脅威に踏み潰された！"
+      if (archetype === "black_hole") {
+        // Continuous map-wide gravitational pull sucking player, NPCs, and buildings
+        const pullRadius = 780;
+        const swallowBuildingRadius = g.radius * 2.5 + Math.min(200, this.elapsed * 14);
+        this.applyGravityWell(
+          idx,
+          g.x,
+          g.y,
+          pullRadius,
+          g.radius * 0.68,
+          940 / Math.sqrt(countFactor),
+          dt,
+          swallowBuildingRadius,
+          true
         );
+      } else {
+        for (const b of this.buildings) {
+          if (b.destroyed) continue;
+          if (this.resolveCircleRect(g.x, g.y, g.radius * 0.9, b)) {
+            this.destroyBuilding(b);
+          }
+        }
+
+        if (Math.hypot(this.px - g.x, this.py - g.y) < g.radius * 0.82 + this.pRadius) {
+          const nx = (this.px - g.x) / dist;
+          const ny = (this.py - g.y) / dist;
+          this.pvx += nx * 320;
+          this.pvy += ny * 320;
+          this.damagePlayer(
+            1,
+            archetype === "insect" ? "巨大女王虫に捕食された！" : "巨大脅威に踏み潰された！"
+          );
+        }
       }
 
       if (attack !== "none") {
@@ -922,17 +967,18 @@ export class MoshimoGame {
         });
       }
     } else if (attack === "abduction") {
+      const isBlackHole = config.giant_entity.archetype === "black_hole";
       this.hazards.push({
         kind: "abduction",
         sourceIndex,
         x: g.x,
         y: g.y,
         angle: 0,
-        radius: 155 + config.giant_entity.scale * 22,
-        maxRadius: 200,
+        radius: isBlackHole ? 520 : 250 + config.giant_entity.scale * 32,
+        maxRadius: isBlackHole ? 520 : 340,
         age: 0,
         telegraph: 0.45,
-        duration: 2.1,
+        duration: isBlackHole ? 2.4 : 2.3,
         exploded: false,
       });
     }
@@ -1029,26 +1075,23 @@ export class MoshimoGame {
             }
           }
         } else if (h.kind === "abduction") {
-          const dx = h.x - this.px;
-          const dy = h.y - this.py;
-          const dist = Math.hypot(dx, dy) || 1;
-          if (dist < h.radius) {
-            const pull = (1 - dist / h.radius) * 520;
-            this.pvx += (dx / dist) * pull * dt;
-            this.pvy += (dy / dist) * pull * dt;
-            if (dist < 30 + this.pRadius) {
-              this.damagePlayer(1, "謎のビームに吸い込まれた！");
-            }
+          const isBlackHole = config.giant_entity.archetype === "black_hole";
+          if (!h.exploded) {
+            h.exploded = true;
+            this.triggerShake(0.35, config.environment.camera_shake ? 7 : 3);
           }
-          for (const npc of this.npcs) {
-            const ndx = h.x - npc.x;
-            const ndy = h.y - npc.y;
-            const ndist = Math.hypot(ndx, ndy) || 1;
-            if (ndist < h.radius) {
-              npc.vx += (ndx / ndist) * 320 * dt;
-              npc.vy += (ndy / ndist) * 320 * dt;
-            }
-          }
+          const coreR = sourceGiant ? sourceGiant.radius * 0.68 : 34;
+          this.applyGravityWell(
+            h.sourceIndex,
+            h.x,
+            h.y,
+            h.radius,
+            coreR,
+            isBlackHole ? 620 : 920,
+            dt,
+            isBlackHole ? h.radius * 0.65 : h.radius * 0.55,
+            isBlackHole
+          );
         }
       }
 
@@ -1058,6 +1101,167 @@ export class MoshimoGame {
     }
 
     this.hazards = remaining;
+  }
+
+  private applyGravityWell(
+    sourceIndex: number,
+    gx: number,
+    gy: number,
+    pullRadius: number,
+    coreRadius: number,
+    strength: number,
+    dt: number,
+    swallowBuildingRadius: number,
+    isBlackHole: boolean
+  ): void {
+    // 1. Pull player strongly with slight orbital swirl
+    const pdx = gx - this.px;
+    const pdy = gy - this.py;
+    const pdist = Math.hypot(pdx, pdy) || 1;
+    if (pdist < pullRadius) {
+      const ratio = 1 - pdist / pullRadius;
+      const pull = (0.28 + ratio * ratio * 1.15) * strength;
+      const nx = pdx / pdist;
+      const ny = pdy / pdist;
+      // Add subtle swirl perpendicular to radial pull
+      this.pvx += (nx * pull - ny * pull * 0.22) * dt;
+      this.pvy += (ny * pull + nx * pull * 0.22) * dt;
+
+      if (pdist < coreRadius + this.pRadius) {
+        this.damagePlayer(
+          1,
+          isBlackHole
+            ? "ブラックホールの事象の地平面に飲み込まれた！"
+            : "強烈な吸い込みビームに飲み込まれた！"
+        );
+        // Eject player outward during invulnerability so they can recover
+        this.pvx = -nx * 440;
+        this.pvy = -ny * 440;
+        this.px = gx - nx * (coreRadius + this.pRadius + 16);
+        this.py = gy - ny * (coreRadius + this.pRadius + 16);
+      }
+    }
+
+    // 2. Pull NPCs in spiral trajectory and swallow them at the event horizon
+    for (const npc of this.npcs) {
+      const ndx = gx - npc.x;
+      const ndy = gy - npc.y;
+      const ndist = Math.hypot(ndx, ndy) || 1;
+      if (ndist < pullRadius) {
+        const ratio = 1 - ndist / pullRadius;
+        const npull = (0.45 + ratio * ratio * 1.7) * strength;
+        const nx = ndx / ndist;
+        const ny = ndy / ndist;
+        npc.vx += (nx * npull - ny * npull * 0.42) * dt;
+        npc.vy += (ny * npull + nx * npull * 0.42) * dt;
+
+        // Swallowed by the core -> flash & respawn at outer edge
+        if (ndist < coreRadius + npc.radius * 0.5) {
+          this.spawnBurst(gx, gy, isBlackHole ? "#c084fc" : "#fef08a", 5);
+          this.particles.push({
+            x: gx,
+            y: gy,
+            vx: 0,
+            vy: 0,
+            life: 0.28,
+            maxLife: 0.28,
+            size: coreRadius * 0.9,
+            color: "#e9d5ff",
+            shape: "ring",
+          });
+          // Respawn citizen at farthest world edge so suction spectacle continues
+          const edge = Math.floor(Math.random() * 4);
+          if (edge === 0) {
+            npc.x = 20 + Math.random() * (WORLD_SIZE - 40);
+            npc.y = 18;
+          } else if (edge === 1) {
+            npc.x = 20 + Math.random() * (WORLD_SIZE - 40);
+            npc.y = WORLD_SIZE - 18;
+          } else if (edge === 2) {
+            npc.x = 18;
+            npc.y = 20 + Math.random() * (WORLD_SIZE - 40);
+          } else {
+            npc.x = WORLD_SIZE - 18;
+            npc.y = 20 + Math.random() * (WORLD_SIZE - 40);
+          }
+          npc.vx = 0;
+          npc.vy = 0;
+        }
+      }
+    }
+
+    // 3. Rip buildings from the ground and turn them into swirling suction debris
+    for (const b of this.buildings) {
+      if (b.destroyed) continue;
+      const bcx = b.x + b.w / 2;
+      const bcy = b.y + b.h / 2;
+      const bdist = Math.hypot(bcx - gx, bcy - gy);
+      if (bdist < swallowBuildingRadius) {
+        this.swallowBuilding(b, sourceIndex, gx, gy);
+      }
+    }
+  }
+
+  private swallowBuilding(b: Building, targetIndex: number, gx: number, gy: number): void {
+    if (b.destroyed) return;
+    this.destroyBuilding(b);
+    const cx = b.x + b.w / 2;
+    const cy = b.y + b.h / 2;
+    const dx = gx - cx;
+    const dy = gy - cy;
+    const dist = Math.hypot(dx, dy) || 1;
+    const nx = dx / dist;
+    const ny = dy / dist;
+
+    // Spawn 3 large swirling building chunks sucked into the black hole
+    for (let i = 0; i < 3; i++) {
+      const offsetX = (Math.random() - 0.5) * b.w * 0.6;
+      const offsetY = (Math.random() - 0.5) * b.h * 0.6;
+      this.suctionDebris.push({
+        x: cx + offsetX,
+        y: cy + offsetY,
+        vx: -ny * (85 + Math.random() * 60) + nx * 35,
+        vy: nx * (85 + Math.random() * 60) + ny * 35,
+        w: 14 + Math.random() * 14,
+        h: 12 + Math.random() * 14,
+        angle: Math.random() * Math.PI * 2,
+        spin: (Math.random() > 0.5 ? 1 : -1) * (4 + Math.random() * 5),
+        color: i === 0 ? b.roofColor : b.wallColor,
+        scale: 1,
+        targetIndex,
+      });
+    }
+  }
+
+  private updateSuctionDebris(dt: number): void {
+    if (this.suctionDebris.length === 0) return;
+    const next: SuctionDebris[] = [];
+    for (const d of this.suctionDebris) {
+      const g = this.giants[d.targetIndex] ?? this.giants[0];
+      if (!g) continue;
+      const dx = g.x - d.x;
+      const dy = g.y - d.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const nx = dx / dist;
+      const ny = dy / dist;
+
+      // Spiral acceleration into core
+      d.vx += (nx * 920 - ny * 260) * dt;
+      d.vy += (ny * 920 + nx * 260) * dt;
+      d.vx *= 0.96;
+      d.vy *= 0.96;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      d.angle += d.spin * dt;
+      d.scale = Math.max(0.15, Math.min(1, dist / (g.radius * 2.4)));
+
+      if (dist < g.radius * 0.55) {
+        this.spawnBurst(g.x, g.y, "#f97316", 3);
+        continue;
+      }
+      next.push(d);
+    }
+    this.suctionDebris = next;
   }
 
   private updateObjective(dt: number, config: WhatIfWorldConfig): void {
@@ -1289,6 +1493,7 @@ export class MoshimoGame {
     this.drawObjectiveGround(ctx, config);
     this.drawBuildings(ctx);
     this.drawHazards(ctx, config);
+    this.drawSuctionDebris(ctx);
     this.drawCollectibles(ctx);
     this.drawNpcs(ctx, config);
     this.drawPlayer(ctx);
@@ -1663,6 +1868,21 @@ export class MoshimoGame {
     ctx.fill();
   }
 
+  private drawSuctionDebris(ctx: CanvasRenderingContext2D): void {
+    for (const d of this.suctionDebris) {
+      ctx.save();
+      ctx.translate(d.x, d.y);
+      ctx.rotate(d.angle);
+      ctx.scale(d.scale, d.scale);
+      ctx.fillStyle = d.color;
+      ctx.fillRect(-d.w / 2, -d.h / 2, d.w, d.h);
+      ctx.strokeStyle = "rgba(248, 250, 252, 0.45)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-d.w / 2, -d.h / 2, d.w, d.h);
+      ctx.restore();
+    }
+  }
+
   private drawGiants(ctx: CanvasRenderingContext2D, config: WhatIfWorldConfig): void {
     const color = config.giant_entity.color_hex;
     const arch = config.giant_entity.archetype;
@@ -1671,6 +1891,65 @@ export class MoshimoGame {
       const r = g.radius;
       ctx.save();
       ctx.translate(g.x, g.y);
+
+      if (arch === "black_hole") {
+        // Gravity well dark halo
+        const halo = ctx.createRadialGradient(0, 0, r * 0.5, 0, 0, r * 3.6);
+        halo.addColorStop(0, "rgba(0, 0, 0, 0.92)");
+        halo.addColorStop(0.32, "rgba(88, 28, 135, 0.48)");
+        halo.addColorStop(0.68, "rgba(168, 85, 247, 0.16)");
+        halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 3.6, 0, Math.PI * 2);
+        ctx.fillStyle = halo;
+        ctx.fill();
+
+        // Swirling gravitational inflow streaks
+        ctx.save();
+        ctx.rotate(g.walkPhase * 0.9);
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2;
+          const phase = ((this.elapsed * 1.4 + i * 0.23) % 1);
+          const outerR = r * (3.1 - phase * 2.1);
+          const innerR = Math.max(r * 0.72, outerR - r * 0.75);
+          ctx.strokeStyle = i % 2 === 0 ? "rgba(251, 146, 60, 0.55)" : "rgba(192, 132, 252, 0.55)";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * outerR, Math.sin(a) * outerR);
+          ctx.quadraticCurveTo(
+            Math.cos(a + 0.35) * ((outerR + innerR) * 0.5),
+            Math.sin(a + 0.35) * ((outerR + innerR) * 0.5),
+            Math.cos(a + 0.65) * innerR,
+            Math.sin(a + 0.65) * innerR
+          );
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Rotating accretion disk arcs
+        ctx.save();
+        ctx.rotate(-g.walkPhase * 1.6);
+        for (let ring = 0; ring < 3; ring++) {
+          ctx.beginPath();
+          ctx.arc(0, 0, r * (0.95 + ring * 0.26), ring * 1.2, ring * 1.2 + Math.PI * 1.45);
+          ctx.strokeStyle = ring === 0 ? "#fef08a" : ring === 1 ? "#f97316" : color;
+          ctx.lineWidth = ring === 0 ? 4 : 3;
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Absolute pitch-black event horizon + glowing photon ring
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
+        ctx.fillStyle = "#000000";
+        ctx.fill();
+        ctx.strokeStyle = "#fef08a";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        ctx.restore();
+        continue;
+      }
 
       ctx.beginPath();
       ctx.ellipse(0, r * 0.55, r * 0.95, r * 0.5, 0, 0, Math.PI * 2);
@@ -1867,17 +2146,39 @@ export class MoshimoGame {
         ctx.restore();
       } else if (h.kind === "abduction") {
         ctx.save();
-        const grad = ctx.createRadialGradient(h.x, h.y, 10, h.x, h.y, h.radius);
-        grad.addColorStop(0, "rgba(192, 132, 252, 0.42)");
-        grad.addColorStop(1, "rgba(192, 132, 252, 0.02)");
+        const grad = ctx.createRadialGradient(h.x, h.y, 12, h.x, h.y, h.radius);
+        grad.addColorStop(0, "rgba(192, 132, 252, 0.36)");
+        grad.addColorStop(0.55, "rgba(168, 85, 247, 0.14)");
+        grad.addColorStop(1, "rgba(168, 85, 247, 0)");
         ctx.beginPath();
         ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2);
         ctx.fillStyle = grad;
         ctx.fill();
+
+        // Inward-collapsing gravity surge rings
+        for (let k = 0; k < 3; k++) {
+          const prog = ((this.elapsed * 1.5 + k / 3) % 1);
+          const ringR = Math.max(12, h.radius * (1 - prog));
+          ctx.beginPath();
+          ctx.arc(h.x, h.y, ringR, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(216, 180, 254, ${0.15 + prog * 0.55})`;
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+        }
+
+        // Inward suction lines
         ctx.strokeStyle = config.giant_entity.color_hex;
+        ctx.globalAlpha = 0.45;
         ctx.lineWidth = 2;
-        ctx.setLineDash([10, 8]);
-        ctx.stroke();
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2 + this.elapsed * 2.2;
+          const outer = h.radius * 0.92;
+          const inner = h.radius * 0.32;
+          ctx.beginPath();
+          ctx.moveTo(h.x + Math.cos(a) * outer, h.y + Math.sin(a) * outer);
+          ctx.lineTo(h.x + Math.cos(a + 0.25) * inner, h.y + Math.sin(a + 0.25) * inner);
+          ctx.stroke();
+        }
         ctx.restore();
       }
     }

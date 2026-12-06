@@ -153,6 +153,36 @@ export function generateMockWorld(prompt: string): WhatIfWorldConfig {
     }
   }
 
+  if (/(ブラックホール|特異点|重力崩壊|吸い込|竜巻|渦|ホワイトホール)/.test(lower)) {
+    return sanitizeWorldConfig({
+      world_title: `事象の地平面：${normalized.slice(0, 12)}`,
+      news_headline: `【緊急警報】都心にブラックホールが発生！建物も市民もすべてが中心へ吸い込まれています！`,
+      physics: { friction: 0.92, bounciness: 0.35, speed_multiplier: 1.3 },
+      npc_behavior: {
+        ai_state: "panic_flee",
+        speed_multiplier: 1.4,
+        scale_multiplier: 1.0,
+        visual: "citizen",
+        count: 35,
+        color_hex: "#fde047",
+      },
+      giant_entity: {
+        spawn: true,
+        archetype: "black_hole",
+        color_hex: "#a855f7",
+        attack_type: "abduction",
+        scale: 2.4,
+        count: isSwarm ? 2 : 1,
+      },
+      environment: { weather: "alien_sky", camera_shake: true, bg_tint_hex: "#130b24" },
+      objective: {
+        type: "survive_time",
+        target_value: 20,
+        description: "すべてを飲み込む重力に抗い20秒間生き延びろ！",
+      },
+    });
+  }
+
   if (/(アリ|蟻|虫|昆虫|蜘蛛|クモ|ハチ|蜂|カブト|ゴキ|バッタ)/.test(lower)) {
     return sanitizeWorldConfig({
       world_title: `巨大虫襲来：${normalized.slice(0, 12)}`,

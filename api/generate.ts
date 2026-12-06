@@ -31,6 +31,7 @@ const GIANT_ARCHETYPES = [
   "ufo",
   "meteor",
   "insect",
+  "black_hole",
 ] as const;
 
 const GIANT_ATTACK_TYPES = [
@@ -208,6 +209,7 @@ const SYSTEM_INSTRUCTION = `あなたは2D見下ろし型アクション箱庭�
      * 通常の人間・市民 → visual="citizen"
    - 敵の大群が襲ってくる場合は npc_behavior.ai_state="chase_player"、巨大虫なら scale_multiplier=1.5〜2.2 にする。
    - さらに親玉・女王個体・複数ボスが似合う場合は giant_entity.count を 2〜4（単体ボスなら 1、不要なら spawn=false & count=0）に設定する。虫の親玉は archetype="insect" を使う。
+   - ブラックホール・重力崩壊・竜巻・渦・すべてを吸い込む異変の場合は必ず giant_entity.archetype="black_hole", giant_entity.attack_type="abduction", giant_entity.color_hex="#a855f7"（または"#f97316"）, environment.weather="zero_g" または "alien_sky" を選ぶこと（自機・住民・建物すべてを強力に吸い込む演出になる）。
 4. 数値範囲を厳守すること:
    - physics.friction: 0.7〜0.99（氷・無重力なら 0.96〜0.99、通常は 0.82〜0.88）
    - physics.bounciness: 0.0〜1.0（スーパーボール・無重力・プリンなら 0.80〜1.0）
@@ -376,7 +378,7 @@ function getClientIp(req: VercelRequest): string {
 function buildCacheKey(prompt: string): string {
   const normalized = prompt.normalize("NFKC").trim().toLowerCase();
   const hash = createHash("sha256").update(normalized).digest("hex");
-  return `moshimo:world:v2:${hash}`;
+  return `moshimo:world:v3:${hash}`;
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
