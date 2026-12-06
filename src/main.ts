@@ -344,8 +344,14 @@ btnShareX.addEventListener("click", async () => {
   }
 
   if (isLineInAppBrowser()) {
-    // Top-level navigation triggers Android/iOS App Links more reliably than window.open in LINE WebView
-    window.location.href = intentUrl;
+    const isAndroid = /Android/i.test(navigator.userAgent || "");
+    const postMessage = encodeURIComponent(`${text}\n${shareUrl}`);
+    if (isAndroid) {
+      // Launch installed X Android app composer directly, with web fallback if uninstalled
+      window.location.href = `intent://post?message=${postMessage}#Intent;scheme=twitter;package=com.twitter.android;S.browser_fallback_url=${encodeURIComponent(intentUrl)};end`;
+    } else {
+      window.location.href = `twitter://post?message=${postMessage}`;
+    }
     return;
   }
 
