@@ -417,9 +417,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     const ai = new GoogleGenAI({ apiKey });
     const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 
+    const promptSentence = /^(もしも|もし)/.test(prompt) ? prompt : `もしも${prompt}`;
+
     const response = await ai.models.generateContent({
       model,
-      contents: `もしも「${prompt}」だったら`,
+      contents: `ユーザーの「もしも」設定: ${promptSentence}`,
       config: {
         systemInstruction: SYSTEM_INSTRUCTION,
         responseMimeType: "application/json",

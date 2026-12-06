@@ -9,9 +9,9 @@ export interface PresetItem {
 
 export const PRESETS: readonly PresetItem[] = [
   {
-    label: "巨大怪獣ガジラが街に上陸",
+    label: "巨大怪獣ガジラが街に上陸したら",
     tag: "怪獣襲来",
-    prompt: "巨大怪獣ガジラが街に上陸",
+    prompt: "巨大怪獣ガジラが街に上陸したら",
     config: {
       world_title: "怪獣ガジラ上陸戦線",
       news_headline:
@@ -46,9 +46,9 @@ export const PRESETS: readonly PresetItem[] = [
     },
   },
   {
-    label: "街全体が無重力＆つるつるの氷になる",
+    label: "街全体が無重力＆つるつるの氷になったら",
     tag: "超物理",
-    prompt: "街全体が無重力＆つるつるの氷になる",
+    prompt: "街全体が無重力＆つるつるの氷になったら",
     config: {
       world_title: "無重力アイススケート都市",
       news_headline:
@@ -83,9 +83,9 @@ export const PRESETS: readonly PresetItem[] = [
     },
   },
   {
-    label: "街の全員がプレイヤーを熱狂的に崇拝する",
+    label: "街の全員がプレイヤーを熱狂的に崇拝したら",
     tag: "カオス",
-    prompt: "街の全員がプレイヤーを熱狂的に崇拝する",
+    prompt: "街の全員がプレイヤーを熱狂的に崇拝したら",
     config: {
       world_title: "全市民・熱狂崇拝フェスティバル",
       news_headline:
@@ -332,9 +332,13 @@ export function generateMockWorld(prompt: string): WhatIfWorldConfig {
   const targetVal = objType === "collect_items" ? 6 + (h % 5) : 18 + (h % 8);
   const shortLabel = normalized.slice(0, 18) || "謎の世界";
 
+  const formattedWhatIf = /^(もしも|もし)/.test(normalized)
+    ? normalized
+    : `もしも${normalized}`;
+
   return sanitizeWorldConfig({
     world_title: `もしも「${shortLabel}」の世界`,
-    news_headline: `【緊急速報】突如「もしも${normalized}だったら」が現実化！市内全域で前代未聞の事態が進行中！`,
+    news_headline: `【緊急速報】突如「${formattedWhatIf}」が現実化！市内全域で前代未聞の事態が進行中！`,
     physics: {
       friction: 0.8 + ((h >> 3) % 18) * 0.01,
       bounciness: 0.25 + ((h >> 6) % 7) * 0.1,

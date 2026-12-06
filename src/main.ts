@@ -335,7 +335,7 @@ for (const preset of PRESETS) {
   btn.type = "button";
   btn.className = "preset-btn";
   const textSpan = document.createElement("span");
-  textSpan.textContent = `もしも${preset.label}だったら`;
+  textSpan.textContent = `もしも${preset.label}`;
   const tagSpan = document.createElement("span");
   tagSpan.className = "preset-tag";
   tagSpan.textContent = preset.tag;
