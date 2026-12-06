@@ -1,169 +1,130 @@
 /// <reference types="vite/client" />
 
-export type NpcAiState =
-  | "normal"
-  | "panic_flee"
-  | "chase_player"
+export type MutatorId =
+  | "ice_floor"
+  | "low_gravity"
+  | "magnet"
   | "worship"
-  | "chaos_bounce";
+  | "panic"
+  | "giant_player"
+  | "fragile_city"
+  | "rain_of_stuff"
+  | "reverse_controls"
+  | "speed_up"
+  | "chase"
+  | "dark";
 
-export type NpcVisualType =
-  | "citizen"
-  | "insect"
-  | "zombie"
-  | "slime"
-  | "robot"
-  | "ufo_mini";
-
-export type GiantArchetype =
-  | "none"
+export type ThreatArchetype =
   | "kaiju"
   | "mecha"
-  | "giant_human"
   | "ufo"
-  | "meteor"
-  | "insect"
-  | "black_hole";
+  | "insect_queen"
+  | "black_hole"
+  | "none";
 
-export type GiantAttackType =
-  | "none"
+export type ThreatAttackType =
   | "heat_beam"
   | "shockwave"
-  | "projectile_rain"
-  | "abduction";
+  | "falling_debris"
+  | "vortex"
+  | "none";
 
-export type WeatherType =
-  | "clear"
-  | "fire_ash"
-  | "heavy_rain"
-  | "alien_sky"
-  | "zero_g";
+export type ObjectiveType =
+  | "survive_time"
+  | "destroy_blocks"
+  | "collect_items"
+  | "reach_goal";
 
-export type ObjectiveType = "survive_time" | "reach_goal" | "collect_items";
+export type PaletteVariant =
+  | "standard"
+  | "crimson_paper"
+  | "teal_ink"
+  | "ochre_extra";
 
-export interface WhatIfWorldConfig {
+export interface WorldSpec {
   world_title: string;
   news_headline: string;
-  physics: {
-    friction: number;
-    bounciness: number;
-    speed_multiplier: number;
-  };
-  npc_behavior: {
-    ai_state: NpcAiState;
-    speed_multiplier: number;
-    scale_multiplier: number;
-    visual: NpcVisualType;
-    count: number;
-    color_hex: string;
-  };
-  giant_entity: {
-    spawn: boolean;
-    archetype: GiantArchetype;
-    color_hex: string;
-    attack_type: GiantAttackType;
-    scale: number;
-    count: number;
-  };
-  environment: {
-    weather: WeatherType;
-    camera_shake: boolean;
-    bg_tint_hex: string;
+  mutators: MutatorId[];
+  threat: {
+    archetype: ThreatArchetype;
+    attack_type: ThreatAttackType;
+    name: string;
   };
   objective: {
     type: ObjectiveType;
     target_value: number;
     description: string;
   };
+  palette_variant: PaletteVariant;
 }
+
+export type GamePhase = "intro" | "mid" | "rush" | "finish";
 
 export interface GameHudState {
   hp: number;
   maxHp: number;
   score: number;
+  combo: number;
   elapsed: number;
+  duration: number;
+  phase: GamePhase;
+  phaseLabel: string;
   progressText: string;
   metricText: string;
+  dashCooldownRatio: number; // 0 = ready, 1 = just used
   destroyedBuildings: number;
+  knockedNpcs: number;
   finished: boolean;
   won: boolean;
   finishReason: string;
+  reverseActive: boolean;
 }
 
-export const AI_STATES: readonly NpcAiState[] = [
-  "normal",
-  "panic_flee",
-  "chase_player",
+export const MUTATOR_IDS: readonly MutatorId[] = [
+  "ice_floor",
+  "low_gravity",
+  "magnet",
   "worship",
-  "chaos_bounce",
+  "panic",
+  "giant_player",
+  "fragile_city",
+  "rain_of_stuff",
+  "reverse_controls",
+  "speed_up",
+  "chase",
+  "dark",
 ];
 
-export const NPC_VISUALS: readonly NpcVisualType[] = [
-  "citizen",
-  "insect",
-  "zombie",
-  "slime",
-  "robot",
-  "ufo_mini",
-];
-
-export const GIANT_ARCHETYPES: readonly GiantArchetype[] = [
-  "none",
+export const THREAT_ARCHETYPES: readonly ThreatArchetype[] = [
   "kaiju",
   "mecha",
-  "giant_human",
   "ufo",
-  "meteor",
-  "insect",
+  "insect_queen",
   "black_hole",
+  "none",
 ];
 
-export const GIANT_ATTACK_TYPES: readonly GiantAttackType[] = [
-  "none",
+export const THREAT_ATTACK_TYPES: readonly ThreatAttackType[] = [
   "heat_beam",
   "shockwave",
-  "projectile_rain",
-  "abduction",
-];
-
-export const WEATHER_TYPES: readonly WeatherType[] = [
-  "clear",
-  "fire_ash",
-  "heavy_rain",
-  "alien_sky",
-  "zero_g",
+  "falling_debris",
+  "vortex",
+  "none",
 ];
 
 export const OBJECTIVE_TYPES: readonly ObjectiveType[] = [
   "survive_time",
-  "reach_goal",
+  "destroy_blocks",
   "collect_items",
+  "reach_goal",
 ];
 
-export function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
-  const num = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(num)) return fallback;
-  return Math.min(max, Math.max(min, num));
-}
-
-export function sanitizeHexColor(value: unknown, fallback: string): string {
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed;
-    if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
-      return (
-        "#" +
-        trimmed[1] +
-        trimmed[1] +
-        trimmed[2] +
-        trimmed[2] +
-        trimmed[3] +
-        trimmed[3]
-      );
-    }
-  }
-  return fallback;
-}
+export const PALETTE_VARIANTS: readonly PaletteVariant[] = [
+  "standard",
+  "crimson_paper",
+  "teal_ink",
+  "ochre_extra",
+];
 
 function pickEnum<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
   return typeof value === "string" && (allowed as readonly string[]).includes(value)
@@ -177,74 +138,74 @@ function sanitizeText(value: unknown, fallback: string, maxLen: number): string 
   return clean.length > 0 ? clean.slice(0, maxLen) : fallback;
 }
 
-export function sanitizeWorldConfig(raw: unknown): WhatIfWorldConfig {
-  const obj = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const phys = (obj.physics && typeof obj.physics === "object" ? obj.physics : {}) as Record<string, unknown>;
-  const npc = (obj.npc_behavior && typeof obj.npc_behavior === "object" ? obj.npc_behavior : {}) as Record<string, unknown>;
-  const giant = (obj.giant_entity && typeof obj.giant_entity === "object" ? obj.giant_entity : {}) as Record<string, unknown>;
-  const env = (obj.environment && typeof obj.environment === "object" ? obj.environment : {}) as Record<string, unknown>;
-  const objective = (obj.objective && typeof obj.objective === "object" ? obj.objective : {}) as Record<string, unknown>;
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.round(Math.min(max, Math.max(min, num)));
+}
 
-  const archetype = pickEnum(giant.archetype, GIANT_ARCHETYPES, "none");
-  const spawn = Boolean(giant.spawn) && archetype !== "none";
-  const attackType = spawn ? pickEnum(giant.attack_type, GIANT_ATTACK_TYPES, "shockwave") : "none";
-  const objType = pickEnum(objective.type, OBJECTIVE_TYPES, "survive_time");
-  const defaultTarget = objType === "collect_items" ? 8 : 20;
-  const npcVisual = pickEnum(npc.visual, NPC_VISUALS, "citizen");
-  const defaultNpcColor =
-    npcVisual === "insect"
-      ? "#27272a"
-      : npcVisual === "zombie"
-        ? "#84cc16"
-        : npcVisual === "slime"
-          ? "#38bdf8"
-          : npcVisual === "robot"
-            ? "#94a3b8"
-            : npcVisual === "ufo_mini"
-              ? "#c084fc"
-              : "#fde047";
+export function sanitizeWorldSpec(raw: unknown): WorldSpec {
+  const obj = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const threatObj = (obj.threat && typeof obj.threat === "object" ? obj.threat : {}) as Record<string, unknown>;
+  const objectiveObj = (obj.objective && typeof obj.objective === "object" ? obj.objective : {}) as Record<string, unknown>;
+
+  const rawMutators = Array.isArray(obj.mutators) ? obj.mutators : [];
+  const mutators: MutatorId[] = [];
+  for (const item of rawMutators) {
+    if (typeof item === "string" && (MUTATOR_IDS as readonly string[]).includes(item)) {
+      const m = item as MutatorId;
+      if (!mutators.includes(m)) mutators.push(m);
+    }
+    if (mutators.length >= 3) break;
+  }
+  if (mutators.length === 0) {
+    mutators.push("panic", "fragile_city");
+  }
+
+  const archetype = pickEnum(threatObj.archetype, THREAT_ARCHETYPES, "kaiju");
+  const attackType =
+    archetype === "none"
+      ? "none"
+      : pickEnum(threatObj.attack_type, THREAT_ATTACK_TYPES, "heat_beam");
+
+  const objType = pickEnum(objectiveObj.type, OBJECTIVE_TYPES, "survive_time");
+  const targetVal =
+    objType === "survive_time"
+      ? clampInt(objectiveObj.target_value, 30, 45, 38)
+      : objType === "destroy_blocks"
+        ? clampInt(objectiveObj.target_value, 8, 28, 16)
+        : objType === "collect_items"
+          ? clampInt(objectiveObj.target_value, 5, 14, 8)
+          : clampInt(objectiveObj.target_value, 28, 42, 35);
 
   return {
-    world_title: sanitizeText(obj.world_title, "不思議なもしもの街", 40),
-    news_headline: sanitizeText(obj.news_headline, "【速報】市内全域で原因不明の異変が発生中！市民は冷静に行動してください。", 110),
-    physics: {
-      friction: clampNumber(phys.friction, 0.7, 0.99, 0.86),
-      bounciness: clampNumber(phys.bounciness, 0.0, 1.0, 0.35),
-      speed_multiplier: clampNumber(phys.speed_multiplier, 0.3, 3.0, 1.0),
-    },
-    npc_behavior: {
-      ai_state: pickEnum(npc.ai_state, AI_STATES, "normal"),
-      speed_multiplier: clampNumber(npc.speed_multiplier, 0.2, 3.0, 1.0),
-      scale_multiplier: clampNumber(npc.scale_multiplier, 0.5, 2.5, 1.0),
-      visual: npcVisual,
-      count: Math.round(clampNumber(npc.count, 10, 65, 25)),
-      color_hex: sanitizeHexColor(npc.color_hex, defaultNpcColor),
-    },
-    giant_entity: {
-      spawn,
-      archetype: spawn ? archetype : "none",
-      color_hex: sanitizeHexColor(giant.color_hex, "#ef4444"),
+    world_title: sanitizeText(obj.world_title, "怪獣ガジラ都心上陸", 28),
+    news_headline: sanitizeText(
+      obj.news_headline,
+      "都心に巨大怪獣ガジラ出現！熱線と衝撃波に警戒、ビルを突破して生き延びよ！",
+      90
+    ),
+    mutators,
+    threat: {
+      archetype,
       attack_type: attackType,
-      scale: clampNumber(giant.scale, 1.0, 4.0, 2.0),
-      count: spawn ? Math.round(clampNumber(giant.count, 1, 5, 1)) : 0,
-    },
-    environment: {
-      weather: pickEnum(env.weather, WEATHER_TYPES, "clear"),
-      camera_shake: Boolean(env.camera_shake),
-      bg_tint_hex: sanitizeHexColor(env.bg_tint_hex, "#1e293b"),
+      name: sanitizeText(threatObj.name, archetype === "none" ? "" : "怪獣ガジラ", 16),
     },
     objective: {
       type: objType,
-      target_value: Math.round(clampNumber(objective.target_value, 3, 60, defaultTarget)),
+      target_value: targetVal,
       description: sanitizeText(
-        objective.description,
+        objectiveObj.description,
         objType === "survive_time"
-          ? "指定時間まで生き延びろ！"
-          : objType === "reach_goal"
-            ? "制限時間内に脱出ビーコンへ到達せよ！"
-            : "街に散らばるエネルギーコアを回収せよ！",
-        60
+          ? `${targetVal}秒間、街で生き延びろ`
+          : objType === "destroy_blocks"
+            ? `突進で建物を${targetVal}棟砕け`
+            : objType === "collect_items"
+              ? `スクープ印を${targetVal}個回収せよ`
+              : `時間内に避難地点へ到達せよ`,
+        48
       ),
     },
+    palette_variant: pickEnum(obj.palette_variant, PALETTE_VARIANTS, "standard"),
   };
 }

@@ -6,115 +6,133 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#0d1117" />
-    <title>もしもボックス 2D</title>
+    <meta name="theme-color" content="#F1E9D8" />
+    <title>もしも号外</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body>
     <div id="app">
-      <!-- Top HUD -->
+      <!-- Top HUD: single thin band + slim breaking ticker -->
       <header id="hud" class="hud hidden" aria-live="polite">
-        <div class="news-ticker">
-          <span class="news-badge">速報</span>
-          <div class="news-marquee-wrap">
-            <span id="news-headline" class="news-marquee"></span>
+        <div class="hud-strip">
+          <div id="hud-hp" class="hud-hp" aria-label="体力"></div>
+          <div id="hud-objective" class="hud-objective"></div>
+          <div class="hud-right">
+            <span id="hud-time" class="hud-time">38.0秒</span>
+            <button id="btn-mute-hud" class="btn-ink-mini js-mute-btn" type="button" aria-label="音量切替">音入</button>
+            <button id="btn-back" class="btn-ink-mini" type="button">一面</button>
           </div>
         </div>
-        <div class="hud-bar">
-          <div class="hud-left">
-            <div id="hud-hp" class="hud-hp" aria-label="体力"></div>
-            <div id="hud-objective" class="hud-objective"></div>
-          </div>
-          <div class="hud-right">
-            <div id="hud-progress" class="hud-progress"></div>
-            <button id="btn-change-whatif" class="btn-mini" type="button">別のもしも</button>
+        <div class="ticker-strip">
+          <span class="ticker-stamp">号外</span>
+          <div class="ticker-track">
+            <span id="ticker-text" class="ticker-text"></span>
           </div>
         </div>
       </header>
 
-      <!-- Main Square Canvas Stage -->
-      <main id="stage-wrap" class="stage-wrap">
-        <canvas id="game-canvas" width="800" height="800"></canvas>
-        <div id="toast" class="toast hidden" role="status"></div>
+      <!-- Full-bleed Canvas Stage -->
+      <main id="stage" class="stage">
+        <canvas id="game-canvas"></canvas>
+
+        <!-- Dedicated Dash Button (also supports one-thumb tap / flick) -->
+        <button id="btn-dash" class="dash-btn hidden" type="button" aria-label="突進">
+          <span id="dash-fill" class="dash-fill"></span>
+          <span class="dash-label">突進</span>
+        </button>
+
+        <div id="notice-bar" class="notice-bar hidden" role="status"></div>
       </main>
 
-      <!-- Start / Prompt Overlay -->
-      <section id="overlay-start" class="overlay" aria-label="もしも入力">
-        <div class="panel">
-          <div class="panel-header">
-            <span class="badge-mode" id="mode-badge">MOCK</span>
-            <h1>もしもボックス 2D</h1>
-            <p class="subtitle">言葉ひとつで2Dの街の物理・住民・巨大脅威を書き換える箱庭ゲーム</p>
+      <!-- Title: Clean, Large-Type Newspaper Front Page -->
+      <section id="overlay-start" class="sheet-overlay" aria-label="一面">
+        <article class="front-page">
+          <header class="paper-top-meta">
+            <span id="paper-date">もしも新聞・号外</span>
+            <button class="btn-ink-mini js-mute-btn" type="button" aria-label="音量切替">音入</button>
+          </header>
+          <hr class="rule-double" />
+
+          <div class="hero-masthead">
+            <div class="stamp-vertical" aria-hidden="true">号外</div>
+            <h1 class="headline-main">もしも号外</h1>
           </div>
 
+          <hr class="rule-heavy" />
+
           <form id="whatif-form" class="whatif-form">
-            <label for="whatif-input" class="input-label">あなたの「もしも」を入力（60文字以内）</label>
-            <div class="input-row">
-              <span class="input-affix">もしも</span>
+            <div class="rule-input-row">
+              <span class="input-prefix">もしも</span>
               <input
                 id="whatif-input"
                 type="text"
                 maxlength="60"
                 autocomplete="off"
-                placeholder="例：街に巨大アリが大量に現れたら"
+                placeholder="街に巨大アリが現れたら"
                 required
               />
             </div>
-            <div class="input-meta">
-              <span id="char-count">0 / 60</span>
-              <span id="form-error" class="form-error"></span>
-            </div>
-            <button id="btn-submit" class="btn-primary" type="submit">この世界線を生成して遊ぶ</button>
+            <div id="form-error" class="form-error"></div>
+            <button id="btn-submit" class="btn-press" type="submit">紙面に載せる</button>
           </form>
 
-          <div class="presets">
-            <div class="presets-label">おすすめプリセット（タップで即スタート）</div>
-            <div id="preset-list" class="preset-list"></div>
-          </div>
+          <hr class="rule-thin" />
 
-          <p class="controls-hint">操作：画面ドラッグ / タッチ移動、または WASD・矢印キー</p>
-        </div>
+          <section class="col-section">
+            <div class="col-heading">すぐ遊ぶ</div>
+            <div id="preset-list" class="preset-list"></div>
+          </section>
+
+          <p class="paper-foot-note">親指ドラッグで移動 ／ ポンと押す・弾くで突進</p>
+        </article>
       </section>
 
       <!-- Loading Overlay -->
-      <section id="overlay-loading" class="overlay hidden" aria-live="assertive">
-        <div class="panel panel-compact">
-          <div class="spinner" aria-hidden="true"></div>
-          <h2 id="loading-title">世界線を改変中...</h2>
-          <p id="loading-sub" class="subtitle">物理法則と街のニュースを書き換えています</p>
-        </div>
+      <section id="overlay-loading" class="sheet-overlay hidden" aria-live="assertive">
+        <article class="front-page front-page-compact">
+          <div class="stamp-horizontal">印刷中</div>
+          <hr class="rule-double" />
+          <h2 class="headline-sub">号外を刷っています…</h2>
+          <div class="press-meter" aria-hidden="true">
+            <div class="press-meter-bar"></div>
+          </div>
+        </article>
       </section>
 
-      <!-- Result Overlay -->
-      <section id="overlay-result" class="overlay hidden" aria-label="リザルト">
-        <div class="panel">
-          <div id="result-badge" class="result-badge">CLEAR</div>
-          <h2 id="result-title" class="result-title"></h2>
-          <p id="result-desc" class="subtitle"></p>
+      <!-- Result: Large-Type Extra Edition + Readable Preview -->
+      <section id="overlay-result" class="sheet-overlay hidden" aria-label="号外結果">
+        <article class="front-page">
+          <header class="paper-top-meta">
+            <span id="result-stamp" class="stamp-inline">生還</span>
+            <button class="btn-ink-mini js-mute-btn" type="button" aria-label="音量切替">音入</button>
+          </header>
+          <hr class="rule-double" />
 
-          <div class="result-stats">
-            <div class="stat-box">
-              <span class="stat-label">SCORE</span>
-              <strong id="result-score" class="stat-value">0</strong>
-            </div>
-            <div class="stat-box">
-              <span class="stat-label">生存 / 進捗</span>
-              <strong id="result-metric" class="stat-value">-</strong>
-            </div>
-            <div class="stat-box">
-              <span class="stat-label">崩壊ビル</span>
-              <strong id="result-buildings" class="stat-value">0</strong>
-            </div>
+          <h2 id="result-headline" class="headline-sub"></h2>
+          <p id="result-reason" class="result-reason"></p>
+
+          <div class="extra-preview-frame">
+            <img id="extra-preview-img" class="extra-preview-img" alt="号外結果画像" />
           </div>
+          <p id="save-hint" class="save-hint hidden">
+            上の画像を長押しして保存してください。
+          </p>
 
           <div class="result-actions">
-            <button id="btn-retry" class="btn-primary" type="button">もう一度遊ぶ</button>
-            <button id="btn-share-x" class="btn-x" type="button">Xでシェア</button>
-            <div class="result-sub-actions">
-              <button id="btn-copy-url" class="btn-secondary" type="button">共有URLコピー</button>
-              <button id="btn-new-whatif" class="btn-secondary" type="button">別のもしも</button>
+            <button id="btn-retry" class="btn-press" type="button">もう一回遊ぶ</button>
+            <div class="share-grid">
+              <button id="btn-share-x" class="btn-ink-solid" type="button">Xで共有</button>
+              <button id="btn-save-img" class="btn-outline" type="button">画像保存</button>
+              <button id="btn-copy-link" class="btn-outline" type="button">URLコピー</button>
+              <button id="btn-other" class="btn-outline" type="button">一面へ戻る</button>
             </div>
           </div>
-        </div>
+        </article>
       </section>
     </div>
 

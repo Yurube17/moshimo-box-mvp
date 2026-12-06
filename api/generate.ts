@@ -6,103 +6,69 @@ import { Redis } from "@upstash/redis";
 
 const CACHE_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
-const AI_STATES = [
-  "normal",
-  "panic_flee",
-  "chase_player",
+const MUTATOR_IDS = [
+  "ice_floor",
+  "low_gravity",
+  "magnet",
   "worship",
-  "chaos_bounce",
+  "panic",
+  "giant_player",
+  "fragile_city",
+  "rain_of_stuff",
+  "reverse_controls",
+  "speed_up",
+  "chase",
+  "dark",
 ] as const;
 
-const NPC_VISUALS = [
-  "citizen",
-  "insect",
-  "zombie",
-  "slime",
-  "robot",
-  "ufo_mini",
-] as const;
-
-const GIANT_ARCHETYPES = [
-  "none",
+const THREAT_ARCHETYPES = [
   "kaiju",
   "mecha",
-  "giant_human",
   "ufo",
-  "meteor",
-  "insect",
+  "insect_queen",
   "black_hole",
+  "none",
 ] as const;
 
-const GIANT_ATTACK_TYPES = [
-  "none",
+const THREAT_ATTACK_TYPES = [
   "heat_beam",
   "shockwave",
-  "projectile_rain",
-  "abduction",
+  "falling_debris",
+  "vortex",
+  "none",
 ] as const;
 
-const WEATHER_TYPES = [
-  "clear",
-  "fire_ash",
-  "heavy_rain",
-  "alien_sky",
-  "zero_g",
+const OBJECTIVE_TYPES = [
+  "survive_time",
+  "destroy_blocks",
+  "collect_items",
+  "reach_goal",
 ] as const;
 
-const OBJECTIVE_TYPES = ["survive_time", "reach_goal", "collect_items"] as const;
+const PALETTE_VARIANTS = [
+  "standard",
+  "crimson_paper",
+  "teal_ink",
+  "ochre_extra",
+] as const;
 
-interface WhatIfWorldConfig {
+type MutatorId = (typeof MUTATOR_IDS)[number];
+
+interface WorldSpec {
   world_title: string;
   news_headline: string;
-  physics: {
-    friction: number;
-    bounciness: number;
-    speed_multiplier: number;
-  };
-  npc_behavior: {
-    ai_state: (typeof AI_STATES)[number];
-    speed_multiplier: number;
-    scale_multiplier: number;
-    visual: (typeof NPC_VISUALS)[number];
-    count: number;
-    color_hex: string;
-  };
-  giant_entity: {
-    spawn: boolean;
-    archetype: (typeof GIANT_ARCHETYPES)[number];
-    color_hex: string;
-    attack_type: (typeof GIANT_ATTACK_TYPES)[number];
-    scale: number;
-    count: number;
-  };
-  environment: {
-    weather: (typeof WEATHER_TYPES)[number];
-    camera_shake: boolean;
-    bg_tint_hex: string;
+  mutators: MutatorId[];
+  threat: {
+    archetype: (typeof THREAT_ARCHETYPES)[number];
+    attack_type: (typeof THREAT_ATTACK_TYPES)[number];
+    name: string;
   };
   objective: {
     type: (typeof OBJECTIVE_TYPES)[number];
     target_value: number;
     description: string;
   };
-}
-
-function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
-  const num = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(num)) return fallback;
-  return Math.min(max, Math.max(min, num));
-}
-
-function sanitizeHexColor(value: unknown, fallback: string): string {
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed;
-    if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
-      return `#${trimmed[1]}${trimmed[1]}${trimmed[2]}${trimmed[2]}${trimmed[3]}${trimmed[3]}`;
-    }
-  }
-  return fallback;
+  palette_variant: (typeof PALETTE_VARIANTS)[number];
 }
 
 function pickEnum<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
@@ -117,157 +83,120 @@ function sanitizeText(value: unknown, fallback: string, maxLen: number): string 
   return clean.length > 0 ? clean.slice(0, maxLen) : fallback;
 }
 
-function sanitizeWorldConfig(raw: unknown): WhatIfWorldConfig {
-  const obj = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const phys = (obj.physics && typeof obj.physics === "object" ? obj.physics : {}) as Record<string, unknown>;
-  const npc = (obj.npc_behavior && typeof obj.npc_behavior === "object" ? obj.npc_behavior : {}) as Record<string, unknown>;
-  const giant = (obj.giant_entity && typeof obj.giant_entity === "object" ? obj.giant_entity : {}) as Record<string, unknown>;
-  const env = (obj.environment && typeof obj.environment === "object" ? obj.environment : {}) as Record<string, unknown>;
-  const objective = (obj.objective && typeof obj.objective === "object" ? obj.objective : {}) as Record<string, unknown>;
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.round(Math.min(max, Math.max(min, num)));
+}
 
-  const archetype = pickEnum(giant.archetype, GIANT_ARCHETYPES, "none");
-  const spawn = Boolean(giant.spawn) && archetype !== "none";
-  const attackType = spawn ? pickEnum(giant.attack_type, GIANT_ATTACK_TYPES, "shockwave") : "none";
-  const objType = pickEnum(objective.type, OBJECTIVE_TYPES, "survive_time");
-  const defaultTarget = objType === "collect_items" ? 8 : 20;
-  const npcVisual = pickEnum(npc.visual, NPC_VISUALS, "citizen");
-  const defaultNpcColor =
-    npcVisual === "insect"
-      ? "#27272a"
-      : npcVisual === "zombie"
-        ? "#84cc16"
-        : npcVisual === "slime"
-          ? "#38bdf8"
-          : npcVisual === "robot"
-            ? "#94a3b8"
-            : npcVisual === "ufo_mini"
-              ? "#c084fc"
-              : "#fde047";
+function sanitizeWorldSpec(raw: unknown): WorldSpec {
+  const obj = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const threatObj = (obj.threat && typeof obj.threat === "object" ? obj.threat : {}) as Record<string, unknown>;
+  const objectiveObj = (obj.objective && typeof obj.objective === "object" ? obj.objective : {}) as Record<string, unknown>;
+
+  const rawMutators = Array.isArray(obj.mutators) ? obj.mutators : [];
+  const mutators: MutatorId[] = [];
+  for (const item of rawMutators) {
+    if (typeof item === "string" && (MUTATOR_IDS as readonly string[]).includes(item)) {
+      const m = item as MutatorId;
+      if (!mutators.includes(m)) mutators.push(m);
+    }
+    if (mutators.length >= 3) break;
+  }
+  if (mutators.length === 0) {
+    mutators.push("panic", "fragile_city");
+  }
+
+  const archetype = pickEnum(threatObj.archetype, THREAT_ARCHETYPES, "kaiju");
+  const attackType =
+    archetype === "none"
+      ? "none"
+      : pickEnum(threatObj.attack_type, THREAT_ATTACK_TYPES, "heat_beam");
+
+  const objType = pickEnum(objectiveObj.type, OBJECTIVE_TYPES, "survive_time");
+  const targetVal =
+    objType === "survive_time"
+      ? clampInt(objectiveObj.target_value, 30, 45, 38)
+      : objType === "destroy_blocks"
+        ? clampInt(objectiveObj.target_value, 8, 24, 14)
+        : objType === "collect_items"
+          ? clampInt(objectiveObj.target_value, 5, 12, 8)
+          : clampInt(objectiveObj.target_value, 28, 42, 35);
 
   return {
-    world_title: sanitizeText(obj.world_title, "不思議なもしもの街", 40),
+    world_title: sanitizeText(obj.world_title, "怪獣ガジラ都心上陸", 28),
     news_headline: sanitizeText(
       obj.news_headline,
-      "【速報】市内全域で原因不明の異変が発生中！市民は冷静に行動してください。",
-      110
+      "市内全域で前代未聞の異変発生。突進で建物を砕きながら切り抜けよ。",
+      90
     ),
-    physics: {
-      friction: clampNumber(phys.friction, 0.7, 0.99, 0.86),
-      bounciness: clampNumber(phys.bounciness, 0.0, 1.0, 0.35),
-      speed_multiplier: clampNumber(phys.speed_multiplier, 0.3, 3.0, 1.0),
-    },
-    npc_behavior: {
-      ai_state: pickEnum(npc.ai_state, AI_STATES, "normal"),
-      speed_multiplier: clampNumber(npc.speed_multiplier, 0.2, 3.0, 1.0),
-      scale_multiplier: clampNumber(npc.scale_multiplier, 0.5, 2.5, 1.0),
-      visual: npcVisual,
-      count: Math.round(clampNumber(npc.count, 10, 65, 25)),
-      color_hex: sanitizeHexColor(npc.color_hex, defaultNpcColor),
-    },
-    giant_entity: {
-      spawn,
-      archetype: spawn ? archetype : "none",
-      color_hex: sanitizeHexColor(giant.color_hex, "#ef4444"),
+    mutators,
+    threat: {
+      archetype,
       attack_type: attackType,
-      scale: clampNumber(giant.scale, 1.0, 4.0, 2.0),
-      count: spawn ? Math.round(clampNumber(giant.count, 1, 5, 1)) : 0,
-    },
-    environment: {
-      weather: pickEnum(env.weather, WEATHER_TYPES, "clear"),
-      camera_shake: Boolean(env.camera_shake),
-      bg_tint_hex: sanitizeHexColor(env.bg_tint_hex, "#1e293b"),
+      name: sanitizeText(threatObj.name, archetype === "none" ? "" : "謎の巨大脅威", 16),
     },
     objective: {
       type: objType,
-      target_value: Math.round(clampNumber(objective.target_value, 3, 60, defaultTarget)),
+      target_value: targetVal,
       description: sanitizeText(
-        objective.description,
+        objectiveObj.description,
         objType === "survive_time"
-          ? "指定時間まで生き延びろ！"
-          : objType === "reach_goal"
-            ? "制限時間内に脱出ビーコンへ到達せよ！"
-            : "街に散らばるエネルギーコアを回収せよ！",
-        60
+          ? `${targetVal}秒間、街で生き延びろ`
+          : objType === "destroy_blocks"
+            ? `突進で建物を${targetVal}棟砕け`
+            : objType === "collect_items"
+              ? `スクープを${targetVal}個回収せよ`
+              : `時間内に避難地点へ到達せよ`,
+        48
       ),
     },
+    palette_variant: pickEnum(obj.palette_variant, PALETTE_VARIANTS, "standard"),
   };
 }
 
-const SYSTEM_INSTRUCTION = `あなたは2D見下ろし型アクション箱庭ゲーム「もしもボックス 2D」の世界改変パラメータ生成AIです。
-ユーザーの「もしも○○」という入力を解釈し、ゲームが最も楽しくカオスで納得感のある展開になる JSON (WhatIfWorldConfig) のみを出力してください。
+const SYSTEM_INSTRUCTION = `あなたは号外新聞風2Dアクションゲーム「もしも号外」の編集長AIです。
+ユーザーの「もしも」入力を読み取り、遊び方が最も面白く変化するよう **2〜3個のミューテーター(ルール部品)** と脅威・目標・紙面見出しを JSON (WorldSpec) のみで出力してください。
 
 必須ルール:
-1. 実在の版権キャラクター・作品名・企業名・著名人名などの固有名詞が含まれる場合、必ずユーモラスで分かりやすいパロディ名へ変換して world_title / news_headline / description に反映すること（例: ゴジラ→ガジラ、ガンダム→ガンダモ、地球防衛軍→地球守り隊 等）。
-2. world_title は20文字前後のキャッチーな日本語タイトル、news_headline は臨場感ある緊急速報テロップ（40〜75文字程度）、objective.description は簡潔な日本語クリア条件にすること。
-3. 「大量」「大群」「無数」「群れ」「埋め尽くす」といった多数出現の表現がある場合、1体のボスだけにせず必ず大群感を演出すること:
-   - npc_behavior.count を 45〜65 に設定し、適切な npc_behavior.visual を選ぶ:
-     * アリ・蜘蛛・ハチ・虫 → visual="insect", color_hex="#27272a" や "#991b1b" 等
-     * ゾンビ・亡霊 → visual="zombie", color_hex="#84cc16"
-     * スライム・プリン・ゼリー → visual="slime", color_hex="#facc15" や "#38bdf8"
-     * 小型ロボ・ドローン → visual="robot", color_hex="#94a3b8"
-     * UFO軍団 → visual="ufo_mini", color_hex="#c084fc"
-     * 通常の人間・市民 → visual="citizen"
-   - 敵の大群が襲ってくる場合は npc_behavior.ai_state="chase_player"、巨大虫なら scale_multiplier=1.5〜2.2 にする。
-   - さらに親玉・女王個体・複数ボスが似合う場合は giant_entity.count を 2〜4（単体ボスなら 1、不要なら spawn=false & count=0）に設定する。虫の親玉は archetype="insect" を使う。
-   - ブラックホール・重力崩壊・竜巻・渦・すべてを吸い込む異変の場合は必ず giant_entity.archetype="black_hole", giant_entity.attack_type="abduction", giant_entity.color_hex="#a855f7"（または"#f97316"）, environment.weather="zero_g" または "alien_sky" を選ぶこと（自機・住民・建物すべてを強力に吸い込む演出になる）。
-4. 数値範囲を厳守すること:
-   - physics.friction: 0.7〜0.99（氷・無重力なら 0.96〜0.99、通常は 0.82〜0.88）
-   - physics.bounciness: 0.0〜1.0（スーパーボール・無重力・プリンなら 0.80〜1.0）
-   - physics.speed_multiplier: 0.3〜3.0
-   - npc_behavior.speed_multiplier: 0.2〜3.0（大群 chase_player 時は逃げ切れるよう 0.9〜1.35 が快適）
-   - npc_behavior.scale_multiplier: 0.5〜2.5
-   - npc_behavior.count: 10〜65（通常市民は 25、大群は 45〜65）
-   - giant_entity.scale: 1.0〜4.0（複数体 count>=2 のときは 1.4〜2.4 程度が見やすい）
-   - giant_entity.count: 1〜5（spawn=false なら 0, archetype="none", attack_type="none"）
-   - objective.target_value: 3〜60（survive_time / reach_goal は 15〜30秒、collect_items は 5〜12個が目安）
-5. color_hex / bg_tint_hex は必ず #RRGGBB 形式にすること。`;
+1. 実在の版権キャラクター・作品名・企業名・著名人名などの固有名詞が含まれる場合、必ずユーモラスで分かりやすいパロディ名へ変換して world_title / news_headline / threat.name に反映すること（例: ゴジラ→ガジラ、ガンダム→ガンダモ、地球防衛軍→地球守り隊 等）。
+2. 新聞の号外らしい歯切れの良い日本語にすること（絵文字禁止）。world_title は18文字前後、news_headline は35〜65文字程度。
+3. mutators は以下から入力内容に最も合うものを **必ず2〜3個** 選ぶこと（強度数値はゲーム側で固定される）:
+   - ice_floor: 床が氷で滑る
+   - low_gravity: 低重力・ロングダッシュ・ふわふわ飛ぶ
+   - magnet: NPCがプレイヤーへ引き寄せられる
+   - worship: NPCがプレイヤーを囲んで崇拝追従
+   - panic: NPCが脅威から逃げ回る
+   - giant_player: プレイヤーが巨大化し破壊力上昇
+   - fragile_city: 建物が一撃で連鎖崩壊する
+   - rain_of_stuff: 空から落下物が降る（隕石・アリ・瓦礫など）
+   - reverse_controls: 時おり左右操作が反転する
+   - speed_up: 全体テンポが加速
+   - chase: NPCが一斉にプレイヤーを追跡（巨大虫の大群・ゾンビ等）
+   - dark: 停電・暗闇でプレイヤー周囲だけ見える
+4. threat.archetype は kaiju / mecha / ufo / insect_queen / black_hole / none から最も合う1つを選ぶ（大群中心で巨大敵が不要なら none も可）。
+5. objective.type は survive_time (32〜42秒) / destroy_blocks (10〜18棟) / collect_items (6〜10個) / reach_goal (32〜40秒) から遊びに合うものを大胆に使い分けること（同じ survive_time ばかり選ばない）。objective.description はスマホHUDで潰れないよう 10〜14文字以内の短い目標文（例:「36秒生き延びろ」「自力で14棟砕け」「スクープ8個回収」「避難先へ駆け込め」）にすること。
+6. palette_variant は standard（王道）/ crimson_paper（災害・怪獣）/ teal_ink（氷・SF・宇宙）/ ochre_extra（カオス・群衆）から1つ選ぶ。`;
 
-const WORLD_CONFIG_SCHEMA: Schema = {
+const WORLD_SPEC_SCHEMA: Schema = {
   type: Type.OBJECT,
   properties: {
     world_title: { type: Type.STRING },
     news_headline: { type: Type.STRING },
-    physics: {
-      type: Type.OBJECT,
-      properties: {
-        friction: { type: Type.NUMBER },
-        bounciness: { type: Type.NUMBER },
-        speed_multiplier: { type: Type.NUMBER },
-      },
-      required: ["friction", "bounciness", "speed_multiplier"],
+    mutators: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING, enum: [...MUTATOR_IDS] },
+      minItems: "2",
+      maxItems: "3",
     },
-    npc_behavior: {
+    threat: {
       type: Type.OBJECT,
       properties: {
-        ai_state: { type: Type.STRING, enum: [...AI_STATES] },
-        speed_multiplier: { type: Type.NUMBER },
-        scale_multiplier: { type: Type.NUMBER },
-        visual: { type: Type.STRING, enum: [...NPC_VISUALS] },
-        count: { type: Type.INTEGER },
-        color_hex: { type: Type.STRING },
+        archetype: { type: Type.STRING, enum: [...THREAT_ARCHETYPES] },
+        attack_type: { type: Type.STRING, enum: [...THREAT_ATTACK_TYPES] },
+        name: { type: Type.STRING },
       },
-      required: ["ai_state", "speed_multiplier", "scale_multiplier", "visual", "count", "color_hex"],
-    },
-    giant_entity: {
-      type: Type.OBJECT,
-      properties: {
-        spawn: { type: Type.BOOLEAN },
-        archetype: { type: Type.STRING, enum: [...GIANT_ARCHETYPES] },
-        color_hex: { type: Type.STRING },
-        attack_type: { type: Type.STRING, enum: [...GIANT_ATTACK_TYPES] },
-        scale: { type: Type.NUMBER },
-        count: { type: Type.INTEGER },
-      },
-      required: ["spawn", "archetype", "color_hex", "attack_type", "scale", "count"],
-    },
-    environment: {
-      type: Type.OBJECT,
-      properties: {
-        weather: { type: Type.STRING, enum: [...WEATHER_TYPES] },
-        camera_shake: { type: Type.BOOLEAN },
-        bg_tint_hex: { type: Type.STRING },
-      },
-      required: ["weather", "camera_shake", "bg_tint_hex"],
+      required: ["archetype", "attack_type", "name"],
     },
     objective: {
       type: Type.OBJECT,
@@ -278,15 +207,15 @@ const WORLD_CONFIG_SCHEMA: Schema = {
       },
       required: ["type", "target_value", "description"],
     },
+    palette_variant: { type: Type.STRING, enum: [...PALETTE_VARIANTS] },
   },
   required: [
     "world_title",
     "news_headline",
-    "physics",
-    "npc_behavior",
-    "giant_entity",
-    "environment",
+    "mutators",
+    "threat",
     "objective",
+    "palette_variant",
   ],
 };
 
@@ -378,7 +307,7 @@ function getClientIp(req: VercelRequest): string {
 function buildCacheKey(prompt: string): string {
   const normalized = prompt.normalize("NFKC").trim().toLowerCase();
   const hash = createHash("sha256").update(normalized).digest("hex");
-  return `moshimo:world:v3:${hash}`;
+  return `moshimo:world:v5:${hash}`;
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
@@ -444,9 +373,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   const cacheKey = buildCacheKey(prompt);
   if (redis) {
     try {
-      const cached = await redis.get<WhatIfWorldConfig>(cacheKey);
+      const cached = await redis.get<WorldSpec>(cacheKey);
       if (cached) {
-        const sanitized = sanitizeWorldConfig(cached);
+        const sanitized = sanitizeWorldSpec(cached);
         res.setHeader("X-Cache", "HIT");
         res.status(200).json(sanitized);
         return;
@@ -473,8 +402,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       config: {
         systemInstruction: SYSTEM_INSTRUCTION,
         responseMimeType: "application/json",
-        responseSchema: WORLD_CONFIG_SCHEMA,
-        temperature: 0.9,
+        responseSchema: WORLD_SPEC_SCHEMA,
+        temperature: 0.85,
       },
     });
 
@@ -484,7 +413,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
 
     const parsed = JSON.parse(text);
-    const sanitized = sanitizeWorldConfig(parsed);
+    const sanitized = sanitizeWorldSpec(parsed);
 
     if (redis) {
       try {
@@ -498,6 +427,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     res.status(200).json(sanitized);
   } catch (err) {
     console.error("Gemini generation error:", err);
-    res.status(502).json({ error: "Failed to generate world config" });
+    res.status(502).json({ error: "Failed to generate world spec" });
   }
 }
