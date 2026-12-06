@@ -8,6 +8,7 @@ import {
   createExtraEditionCanvas,
   decodeWorldShareParam,
   isLikelyInAppBrowser,
+  isLineInAppBrowser,
 } from "./share";
 import { sanitizeWorldSpec, type GameHudState, type WorldSpec } from "./types";
 
@@ -311,7 +312,43 @@ btnShareX.addEventListener("click", async () => {
   const verdict = lastResultState.won ? "生還" : "壊滅";
   const title = activeSpec.world_title.slice(0, 18);
   const text = `【号外】「${title}」${verdict} 得点${lastResultState.score.toLocaleString()} #もしも号外`;
-  const intentUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(shareUrl)}`;
+  const intentUrl = `https://x.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(shareUrl)}`;
+
+  // In LINE's isolated WebView, prefer OS share sheet so the logged-in X app can be picked directly
+  if (isLineInAppBrowser() && typeof navigator.share === "function") {
+    try {
+      const shareData: ShareData = {
+        title: `もしも号外｜${activeSpec.world_title}`,
+        text,
+        url: shareUrl,
+      };
+      if (lastExtraCanvas && typeof navigator.canShare === "function") {
+        const blob = await new Promise<Blob | null>((resolve) =>
+          lastExtraCanvas?.toBlob(resolve, "image/png")
+        );
+        if (blob) {
+          const file = new File([blob], "moshimo-gogai.png", { type: "image/png" });
+          if (navigator.canShare({ files: [file] })) {
+            shareData.files = [file];
+          }
+        }
+      }
+      await navigator.share(shareData);
+      return;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
+      // Fall through to x.com intent URL if OS share fails
+    }
+  }
+
+  if (isLineInAppBrowser()) {
+    // Top-level navigation triggers Android/iOS App Links more reliably than window.open in LINE WebView
+    window.location.href = intentUrl;
+    return;
+  }
+
   window.open(intentUrl, "_blank", "noopener,noreferrer");
 });
 

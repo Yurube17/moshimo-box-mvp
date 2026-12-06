@@ -276,3 +276,7 @@ export function isLikelyInAppBrowser(): boolean {
   const ua = navigator.userAgent || "";
   return /(Twitter|X\/|Line\/|Instagram|FBAN|FBAV|MicroMessenger)/i.test(ua);
 }
+
+export function isLineInAppBrowser(): boolean {
+  return /Line\//i.test(navigator.userAgent || "");
+}
