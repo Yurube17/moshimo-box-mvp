@@ -5,6 +5,7 @@ import {
   AI_STATES,
   GIANT_ARCHETYPES,
   GIANT_ATTACK_TYPES,
+  NPC_VISUALS,
   OBJECTIVE_TYPES,
   sanitizeWorldConfig,
   WEATHER_TYPES,
@@ -106,6 +107,10 @@ function packConfig(c: WhatIfWorldConfig): unknown[] {
     Math.max(0, OBJECTIVE_TYPES.indexOf(c.objective.type)),
     c.objective.target_value,
     c.objective.description,
+    Math.max(0, NPC_VISUALS.indexOf(c.npc_behavior.visual)),
+    c.npc_behavior.count,
+    c.npc_behavior.color_hex.replace("#", ""),
+    c.giant_entity.count,
   ];
 }
 
@@ -125,6 +130,10 @@ function unpackConfig(parsed: unknown): WhatIfWorldConfig {
       ai_state: AI_STATES[Number(parsed[5])] ?? "normal",
       speed_multiplier: Number(parsed[6]) / 100,
       scale_multiplier: Number(parsed[7]) / 100,
+      visual: parsed.length >= 20 ? (NPC_VISUALS[Number(parsed[19])] ?? "citizen") : "citizen",
+      count: parsed.length >= 21 ? Number(parsed[20]) : 25,
+      color_hex:
+        parsed.length >= 22 ? `#${String(parsed[21] ?? "fde047").replace("#", "")}` : "#fde047",
     },
     giant_entity: {
       spawn: Boolean(parsed[8]),
@@ -132,6 +141,7 @@ function unpackConfig(parsed: unknown): WhatIfWorldConfig {
       color_hex: `#${String(parsed[10] ?? "ef4444").replace("#", "")}`,
       attack_type: GIANT_ATTACK_TYPES[Number(parsed[11])] ?? "none",
       scale: Number(parsed[12]) / 100,
+      count: parsed.length >= 23 ? Number(parsed[22]) : 1,
     },
     environment: {
       weather: WEATHER_TYPES[Number(parsed[13])] ?? "clear",

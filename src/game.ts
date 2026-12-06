@@ -1,7 +1,6 @@
 import type { GameHudState, WhatIfWorldConfig } from "./types";
 
 const WORLD_SIZE = 800;
-const NPC_COUNT = 25;
 const MAX_HP = 3;
 
 interface Building {
@@ -24,6 +23,7 @@ interface Npc {
   vy: number;
   radius: number;
   color: string;
+  angle: number;
   phase: number;
   wanderAngle: number;
   wanderTimer: number;
@@ -58,6 +58,7 @@ interface Collectible {
 
 interface HazardZone {
   kind: "beam" | "shockwave" | "meteor" | "abduction";
+  sourceIndex: number;
   x: number;
   y: number;
   angle: number;
@@ -70,7 +71,6 @@ interface HazardZone {
 }
 
 interface GiantState {
-  active: boolean;
   x: number;
   y: number;
   vx: number;
@@ -116,17 +116,7 @@ export class MoshimoGame {
   private weatherDrops: WeatherDrop[] = [];
   private collectibles: Collectible[] = [];
   private hazards: HazardZone[] = [];
-  private giant: GiantState = {
-    active: false,
-    x: 160,
-    y: 160,
-    vx: 0,
-    vy: 0,
-    radius: 40,
-    angle: 0,
-    walkPhase: 0,
-    attackCooldown: 2.2,
-  };
+  private giants: GiantState[] = [];
 
   // Objective & stats
   private goalX = 680;
@@ -268,7 +258,7 @@ export class MoshimoGame {
     this.pvy = 0;
     this.pFacing = -Math.PI / 2;
     this.hp = MAX_HP;
-    this.invulnTimer = 1.0;
+    this.invulnTimer = 1.2;
     this.hitFlash = 0;
 
     this.elapsed = 0;
@@ -287,14 +277,13 @@ export class MoshimoGame {
 
     this.generateCityBlocks();
     this.spawnNpcs(config);
-    this.initGiant(config);
+    this.initGiants(config);
     this.initWeather(config);
     this.initObjective(config);
   }
 
   private generateCityBlocks(): void {
     this.buildings = [];
-    // 4x4 city blocks separated by wide avenues at x/y = 200, 400, 600
     const blockOrigins = [34, 234, 434, 634];
     const roofPalette = ["#475569", "#334155", "#52525b", "#3f4e68", "#4b5563"];
     const wallPalette = ["#1e293b", "#273449", "#27272a", "#1e3a5f"];
@@ -302,7 +291,6 @@ export class MoshimoGame {
     let idx = 0;
     for (const bx of blockOrigins) {
       for (const by of blockOrigins) {
-        // Skip buildings directly overlapping center spawn
         const subLayouts = [
           { dx: 4, dy: 4, w: 56, h: 52 },
           { dx: 74, dy: 8, w: 54, h: 48 },
@@ -315,9 +303,7 @@ export class MoshimoGame {
           const y = by + sub.dy;
           const cx = x + sub.w / 2;
           const cy = y + sub.h / 2;
-          // Keep central plaza clear around (400, 400)
           if (Math.hypot(cx - 400, cy - 400) < 95) continue;
-          // Leave some open parks/plazas
           if (idx % 7 === 0) continue;
 
           this.buildings.push({
@@ -339,20 +325,29 @@ export class MoshimoGame {
 
   private spawnNpcs(config: WhatIfWorldConfig): void {
     this.npcs = [];
-    const colors = ["#fde047", "#fb923c", "#f472b6", "#a78bfa", "#4ade80", "#60a5fa", "#f8fafc"];
+    const citizenColors = ["#fde047", "#fb923c", "#f472b6", "#a78bfa", "#4ade80", "#60a5fa", "#f8fafc"];
     const baseRadius = 8 * config.npc_behavior.scale_multiplier;
+    const count = config.npc_behavior.count;
+    const isHostile = config.npc_behavior.ai_state === "chase_player";
+    const minDist = isHostile ? 185 : 105;
 
-    for (let i = 0; i < NPC_COUNT; i++) {
-      const pos = this.findOpenSpot(baseRadius + 4, 110);
+    for (let i = 0; i < count; i++) {
+      const pos = this.findOpenSpot(baseRadius + 2, minDist);
       const angle = Math.random() * Math.PI * 2;
       const initSpeed = config.npc_behavior.ai_state === "chaos_bounce" ? 170 : 40;
+      const color =
+        config.npc_behavior.visual === "citizen"
+          ? citizenColors[i % citizenColors.length]
+          : config.npc_behavior.color_hex;
+
       this.npcs.push({
         x: pos.x,
         y: pos.y,
         vx: Math.cos(angle) * initSpeed,
         vy: Math.sin(angle) * initSpeed,
-        radius: Math.max(5, Math.min(22, baseRadius)),
-        color: colors[i % colors.length],
+        radius: Math.max(5, Math.min(20, baseRadius)),
+        color,
+        angle,
         phase: Math.random() * Math.PI * 2,
         wanderAngle: angle,
         wanderTimer: 0.6 + Math.random() * 1.8,
@@ -360,29 +355,34 @@ export class MoshimoGame {
     }
   }
 
-  private initGiant(config: WhatIfWorldConfig): void {
+  private initGiants(config: WhatIfWorldConfig): void {
+    this.giants = [];
     const g = config.giant_entity;
-    const active = g.spawn && g.archetype !== "none";
+    if (!g.spawn || g.archetype === "none" || g.count <= 0) return;
+
     const radius = 24 * g.scale;
-    const corner = Math.floor(Math.random() * 4);
-    const startPositions = [
-      { x: 110, y: 110 },
-      { x: 690, y: 110 },
-      { x: 110, y: 690 },
-      { x: 690, y: 690 },
+    const spawnPoints = [
+      { x: 105, y: 105 },
+      { x: 695, y: 695 },
+      { x: 695, y: 105 },
+      { x: 105, y: 695 },
+      { x: 400, y: 85 },
     ];
-    const start = startPositions[corner];
-    this.giant = {
-      active,
-      x: start.x,
-      y: start.y,
-      vx: 0,
-      vy: 0,
-      radius,
-      angle: Math.atan2(400 - start.y, 400 - start.x),
-      walkPhase: 0,
-      attackCooldown: 2.0,
-    };
+    const startOffset = Math.floor(Math.random() * spawnPoints.length);
+
+    for (let i = 0; i < g.count; i++) {
+      const sp = spawnPoints[(startOffset + i) % spawnPoints.length];
+      this.giants.push({
+        x: sp.x,
+        y: sp.y,
+        vx: 0,
+        vy: 0,
+        radius,
+        angle: Math.atan2(400 - sp.y, 400 - sp.x),
+        walkPhase: i * 1.3,
+        attackCooldown: 1.8 + i * 1.4,
+      });
+    }
   }
 
   private initWeather(config: WhatIfWorldConfig): void {
@@ -412,17 +412,16 @@ export class MoshimoGame {
 
   private initObjective(config: WhatIfWorldConfig): void {
     if (config.objective.type === "reach_goal") {
-      // Pick a corner far from both player and giant
       const candidates = [
         { x: 100, y: 100 },
         { x: 700, y: 100 },
         { x: 100, y: 700 },
         { x: 700, y: 700 },
       ];
+      const refX = this.giants[0]?.x ?? 400;
+      const refY = this.giants[0]?.y ?? 400;
       candidates.sort(
-        (a, b) =>
-          Math.hypot(b.x - this.giant.x, b.y - this.giant.y) -
-          Math.hypot(a.x - this.giant.x, a.y - this.giant.y)
+        (a, b) => Math.hypot(b.x - refX, b.y - refY) - Math.hypot(a.x - refX, a.y - refY)
       );
       this.goalX = candidates[0].x;
       this.goalY = candidates[0].y;
@@ -440,9 +439,9 @@ export class MoshimoGame {
   }
 
   private findOpenSpot(margin: number, minDistFromPlayer: number): { x: number; y: number } {
-    for (let attempt = 0; attempt < 60; attempt++) {
-      const x = 40 + Math.random() * (WORLD_SIZE - 80);
-      const y = 40 + Math.random() * (WORLD_SIZE - 80);
+    for (let attempt = 0; attempt < 70; attempt++) {
+      const x = 36 + Math.random() * (WORLD_SIZE - 72);
+      const y = 36 + Math.random() * (WORLD_SIZE - 72);
       if (Math.hypot(x - this.px, y - this.py) < minDistFromPlayer) continue;
       let blocked = false;
       for (const b of this.buildings) {
@@ -454,7 +453,7 @@ export class MoshimoGame {
       }
       if (!blocked) return { x, y };
     }
-    return { x: 200, y: 200 };
+    return { x: 80, y: 80 };
   }
 
   private readonly loop = (now: number): void => {
@@ -485,7 +484,7 @@ export class MoshimoGame {
 
     this.updatePlayer(dt, config);
     this.updateNpcs(dt, config);
-    this.updateGiant(dt, config);
+    this.updateGiants(dt, config);
     this.updateHazards(dt, config);
     this.updateObjective(dt, config);
     this.updateParticles(dt);
@@ -529,7 +528,6 @@ export class MoshimoGame {
     this.pvx += ax * accel * dt;
     this.pvy += ay * accel * dt;
 
-    // Frame-rate independent damping derived from friction (0.7~0.99 per 60Hz tick)
     const effectiveFriction = isZeroG ? Math.max(config.physics.friction, 0.965) : config.physics.friction;
     const damp = Math.pow(effectiveFriction, dt * 60);
     this.pvx *= damp;
@@ -549,7 +547,6 @@ export class MoshimoGame {
     this.py += this.pvy * dt;
 
     const bounce = config.physics.bounciness;
-    // Arena boundaries
     if (this.px < this.pRadius) {
       this.px = this.pRadius;
       this.pvx = Math.abs(this.pvx) * bounce;
@@ -565,7 +562,6 @@ export class MoshimoGame {
       this.pvy = -Math.abs(this.pvy) * bounce;
     }
 
-    // Building collisions
     for (const b of this.buildings) {
       if (b.destroyed) continue;
       const res = this.resolveCircleRect(this.px, this.py, this.pRadius, b);
@@ -586,11 +582,13 @@ export class MoshimoGame {
 
   private updateNpcs(dt: number, config: WhatIfWorldConfig): void {
     const ai = config.npc_behavior.ai_state;
-    const speed = 115 * config.npc_behavior.speed_multiplier;
+    const speed = 110 * config.npc_behavior.speed_multiplier;
     const bounce = Math.max(0.25, config.physics.bounciness);
+    const isInsect = config.npc_behavior.visual === "insect";
 
-    for (const npc of this.npcs) {
-      npc.phase += dt * 6;
+    for (let i = 0; i < this.npcs.length; i++) {
+      const npc = this.npcs[i];
+      npc.phase += dt * (isInsect ? 14 : 6);
       npc.wanderTimer -= dt;
       if (npc.wanderTimer <= 0) {
         npc.wanderAngle = Math.random() * Math.PI * 2;
@@ -601,8 +599,9 @@ export class MoshimoGame {
         npc.vx += Math.cos(npc.wanderAngle) * speed * 2.2 * dt;
         npc.vy += Math.sin(npc.wanderAngle) * speed * 2.2 * dt;
       } else if (ai === "panic_flee") {
-        const threatX = this.giant.active ? this.giant.x : this.px;
-        const threatY = this.giant.active ? this.giant.y : this.py;
+        const threat = this.findNearestGiant(npc.x, npc.y);
+        const threatX = threat ? threat.x : this.px;
+        const threatY = threat ? threat.y : this.py;
         const dx = npc.x - threatX;
         const dy = npc.y - threatY;
         const dist = Math.hypot(dx, dy) || 1;
@@ -616,9 +615,11 @@ export class MoshimoGame {
       } else if (ai === "chase_player") {
         const dx = this.px - npc.x;
         const dy = this.py - npc.y;
-        const dist = Math.hypot(dx, dy) || 1;
-        npc.vx += (dx / dist) * speed * 3.8 * dt;
-        npc.vy += (dy / dist) * speed * 3.8 * dt;
+        // Slight personal weave so swarms fan out organically
+        const weave = Math.sin(npc.phase * 0.25 + i) * 0.28;
+        const dirAngle = Math.atan2(dy, dx) + weave;
+        npc.vx += Math.cos(dirAngle) * speed * 3.6 * dt;
+        npc.vy += Math.sin(dirAngle) * speed * 3.6 * dt;
       } else if (ai === "worship") {
         const dx = this.px - npc.x;
         const dy = this.py - npc.y;
@@ -628,10 +629,9 @@ export class MoshimoGame {
           npc.vx += (dx / dist) * speed * 3.6 * dt;
           npc.vy += (dy / dist) * speed * 3.6 * dt;
         } else {
-          // Orbit player enthusiastically
           npc.vx += (-dy / dist) * speed * 2.4 * dt;
           npc.vy += (dx / dist) * speed * 2.4 * dt;
-          if (Math.random() < dt * 1.6) {
+          if (Math.random() < dt * 1.4) {
             this.particles.push({
               x: npc.x,
               y: npc.y - npc.radius,
@@ -662,7 +662,7 @@ export class MoshimoGame {
         const damp = Math.pow(0.9, dt * 60);
         npc.vx *= damp;
         npc.vy *= damp;
-        const maxSpd = speed * 1.65;
+        const maxSpd = speed * (ai === "chase_player" ? 1.45 : 1.65);
         const curSpd = Math.hypot(npc.vx, npc.vy);
         if (curSpd > maxSpd) {
           npc.vx = (npc.vx / curSpd) * maxSpd;
@@ -670,10 +670,13 @@ export class MoshimoGame {
         }
       }
 
+      if (Math.hypot(npc.vx, npc.vy) > 8) {
+        npc.angle = Math.atan2(npc.vy, npc.vx);
+      }
+
       npc.x += npc.vx * dt;
       npc.y += npc.vy * dt;
 
-      // Keep inside world
       if (npc.x < npc.radius) {
         npc.x = npc.radius;
         npc.vx = Math.abs(npc.vx) * (ai === "chaos_bounce" ? 1 : bounce);
@@ -689,18 +692,20 @@ export class MoshimoGame {
         npc.vy = -Math.abs(npc.vy) * (ai === "chaos_bounce" ? 1 : bounce);
       }
 
-      // Building collisions
-      for (const b of this.buildings) {
-        if (b.destroyed) continue;
-        const res = this.resolveCircleRect(npc.x, npc.y, npc.radius, b);
-        if (res) {
-          npc.x += res.nx * res.overlap;
-          npc.y += res.ny * res.overlap;
-          const dot = npc.vx * res.nx + npc.vy * res.ny;
-          if (dot < 0) {
-            const mult = ai === "chaos_bounce" ? 2 : 1 + bounce;
-            npc.vx -= mult * dot * res.nx;
-            npc.vy -= mult * dot * res.ny;
+      // Giant insects can crawl over buildings; others collide with buildings
+      if (!isInsect) {
+        for (const b of this.buildings) {
+          if (b.destroyed) continue;
+          const res = this.resolveCircleRect(npc.x, npc.y, npc.radius, b);
+          if (res) {
+            npc.x += res.nx * res.overlap;
+            npc.y += res.ny * res.overlap;
+            const dot = npc.vx * res.nx + npc.vy * res.ny;
+            if (dot < 0) {
+              const mult = ai === "chaos_bounce" ? 2 : 1 + bounce;
+              npc.vx -= mult * dot * res.nx;
+              npc.vy -= mult * dot * res.ny;
+            }
           }
         }
       }
@@ -709,7 +714,7 @@ export class MoshimoGame {
       const pdx = this.px - npc.x;
       const pdy = this.py - npc.y;
       const pdist = Math.hypot(pdx, pdy);
-      const minDist = this.pRadius + npc.radius;
+      const minDist = this.pRadius + npc.radius * 0.88;
       if (pdist > 0.001 && pdist < minDist) {
         const nx = pdx / pdist;
         const ny = pdy / pdist;
@@ -726,87 +731,151 @@ export class MoshimoGame {
         npc.vy -= ny * impulse;
 
         if (ai === "chase_player") {
-          this.damagePlayer(1, "追跡する市民に捕まった！");
+          const reason = isInsect
+            ? "巨大虫の大群に飲み込まれた！"
+            : config.npc_behavior.visual === "zombie"
+              ? "ゾンビの大群に捕まった！"
+              : "追跡する大群に捕まった！";
+          this.damagePlayer(1, reason);
         } else if (ai === "chaos_bounce" && Math.hypot(npc.vx, npc.vy) > 210) {
           this.spawnBurst(npc.x, npc.y, npc.color, 4);
         }
       }
     }
+
+    // Soft NPC-NPC separation so large swarms spread out visually like EDF
+    for (let i = 0; i < this.npcs.length; i++) {
+      const a = this.npcs[i];
+      for (let j = i + 1; j < this.npcs.length; j++) {
+        const b = this.npcs[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const minD = a.radius + b.radius + 1;
+        const distSq = dx * dx + dy * dy;
+        if (distSq > 0.01 && distSq < minD * minD) {
+          const dist = Math.sqrt(distSq);
+          const overlap = (minD - dist) * 0.35;
+          const nx = dx / dist;
+          const ny = dy / dist;
+          a.x -= nx * overlap;
+          a.y -= ny * overlap;
+          b.x += nx * overlap;
+          b.y += ny * overlap;
+        }
+      }
+    }
   }
 
-  private updateGiant(dt: number, config: WhatIfWorldConfig): void {
-    if (!this.giant.active) return;
+  private findNearestGiant(x: number, y: number): GiantState | null {
+    let best: GiantState | null = null;
+    let bestDist = Infinity;
+    for (const g of this.giants) {
+      const d = Math.hypot(g.x - x, g.y - y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = g;
+      }
+    }
+    return best;
+  }
 
-    const g = this.giant;
-    const dx = this.px - g.x;
-    const dy = this.py - g.y;
-    const dist = Math.hypot(dx, dy) || 1;
-    const desiredAngle = Math.atan2(dy, dx);
-    g.angle = desiredAngle;
+  private updateGiants(dt: number, config: WhatIfWorldConfig): void {
+    if (this.giants.length === 0) return;
 
     const archetype = config.giant_entity.archetype;
-    const moveSpeed =
-      archetype === "ufo"
-        ? 110
-        : archetype === "meteor"
-          ? 125
-          : archetype === "mecha"
-            ? 78
-            : 68;
-
-    g.vx = (dx / dist) * moveSpeed;
-    g.vy = (dy / dist) * moveSpeed;
-    g.x += g.vx * dt;
-    g.y += g.vy * dt;
-    g.x = Math.max(g.radius, Math.min(WORLD_SIZE - g.radius, g.x));
-    g.y = Math.max(g.radius, Math.min(WORLD_SIZE - g.radius, g.y));
-
-    const prevStep = Math.floor(g.walkPhase / Math.PI);
-    g.walkPhase += dt * (archetype === "ufo" ? 5 : 3.2);
-    const curStep = Math.floor(g.walkPhase / Math.PI);
-    if (curStep !== prevStep && config.environment.camera_shake && archetype !== "ufo") {
-      this.triggerShake(0.16, 4.5);
-    }
-
-    // Crush buildings on contact
-    for (const b of this.buildings) {
-      if (b.destroyed) continue;
-      if (this.resolveCircleRect(g.x, g.y, g.radius * 0.92, b)) {
-        this.destroyBuilding(b);
-      }
-    }
-
-    // Direct contact with player
-    if (Math.hypot(this.px - g.x, this.py - g.y) < g.radius * 0.85 + this.pRadius) {
-      const nx = (this.px - g.x) / dist;
-      const ny = (this.py - g.y) / dist;
-      this.pvx += nx * 320;
-      this.pvy += ny * 320;
-      this.damagePlayer(1, "巨大脅威に踏み潰された！");
-    }
-
-    // Attack scheduling
     const attack = config.giant_entity.attack_type;
-    if (attack !== "none") {
-      g.attackCooldown -= dt;
-      if (g.attackCooldown <= 0) {
-        this.spawnGiantAttack(config);
-        g.attackCooldown = attack === "projectile_rain" ? 3.2 : 3.8;
+    const countFactor = Math.max(1, this.giants.length);
+
+    for (let idx = 0; idx < this.giants.length; idx++) {
+      const g = this.giants[idx];
+      const dx = this.px - g.x;
+      const dy = this.py - g.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      g.angle = Math.atan2(dy, dx);
+
+      const moveSpeed =
+        archetype === "ufo"
+          ? 105
+          : archetype === "meteor"
+            ? 120
+            : archetype === "insect"
+              ? 88
+              : archetype === "mecha"
+                ? 76
+                : 68;
+
+      g.vx = (dx / dist) * moveSpeed;
+      g.vy = (dy / dist) * moveSpeed;
+      g.x += g.vx * dt;
+      g.y += g.vy * dt;
+      g.x = Math.max(g.radius, Math.min(WORLD_SIZE - g.radius, g.x));
+      g.y = Math.max(g.radius, Math.min(WORLD_SIZE - g.radius, g.y));
+
+      const prevStep = Math.floor(g.walkPhase / Math.PI);
+      g.walkPhase += dt * (archetype === "insect" ? 9 : archetype === "ufo" ? 5 : 3.2);
+      const curStep = Math.floor(g.walkPhase / Math.PI);
+      if (curStep !== prevStep && config.environment.camera_shake && archetype !== "ufo") {
+        this.triggerShake(0.14, 4);
+      }
+
+      // Separate multiple giants slightly
+      for (let j = idx + 1; j < this.giants.length; j++) {
+        const other = this.giants[j];
+        const gdx = other.x - g.x;
+        const gdy = other.y - g.y;
+        const gdist = Math.hypot(gdx, gdy);
+        const minG = g.radius + other.radius + 8;
+        if (gdist > 0.01 && gdist < minG) {
+          const push = (minG - gdist) * 0.5;
+          const nx = gdx / gdist;
+          const ny = gdy / gdist;
+          g.x -= nx * push;
+          g.y -= ny * push;
+          other.x += nx * push;
+          other.y += ny * push;
+        }
+      }
+
+      for (const b of this.buildings) {
+        if (b.destroyed) continue;
+        if (this.resolveCircleRect(g.x, g.y, g.radius * 0.9, b)) {
+          this.destroyBuilding(b);
+        }
+      }
+
+      if (Math.hypot(this.px - g.x, this.py - g.y) < g.radius * 0.82 + this.pRadius) {
+        const nx = (this.px - g.x) / dist;
+        const ny = (this.py - g.y) / dist;
+        this.pvx += nx * 320;
+        this.pvy += ny * 320;
+        this.damagePlayer(
+          1,
+          archetype === "insect" ? "巨大女王虫に捕食された！" : "巨大脅威に踏み潰された！"
+        );
+      }
+
+      if (attack !== "none") {
+        g.attackCooldown -= dt;
+        if (g.attackCooldown <= 0) {
+          this.spawnGiantAttack(idx, g, config);
+          const baseCd = attack === "projectile_rain" ? 3.2 : 3.8;
+          g.attackCooldown = baseCd * (0.75 + countFactor * 0.35);
+        }
       }
     }
   }
 
-  private spawnGiantAttack(config: WhatIfWorldConfig): void {
-    const g = this.giant;
+  private spawnGiantAttack(sourceIndex: number, g: GiantState, config: WhatIfWorldConfig): void {
     const attack = config.giant_entity.attack_type;
 
     if (attack === "heat_beam") {
       this.hazards.push({
         kind: "beam",
+        sourceIndex,
         x: g.x,
         y: g.y,
         angle: Math.atan2(this.py - g.y, this.px - g.x),
-        radius: 18 + config.giant_entity.scale * 5,
+        radius: 16 + config.giant_entity.scale * 5,
         maxRadius: 900,
         age: 0,
         telegraph: 0.95,
@@ -816,18 +885,19 @@ export class MoshimoGame {
     } else if (attack === "shockwave") {
       this.hazards.push({
         kind: "shockwave",
+        sourceIndex,
         x: g.x,
         y: g.y,
         angle: 0,
         radius: g.radius * 0.6,
-        maxRadius: 190 + config.giant_entity.scale * 42,
+        maxRadius: 175 + config.giant_entity.scale * 40,
         age: 0,
         telegraph: 0.75,
         duration: 0.85,
         exploded: false,
       });
     } else if (attack === "projectile_rain") {
-      const count = 4 + Math.min(3, Math.floor(config.giant_entity.scale));
+      const count = this.giants.length > 1 ? 3 : 4 + Math.min(3, Math.floor(config.giant_entity.scale));
       for (let i = 0; i < count; i++) {
         const tx =
           i === 0
@@ -839,11 +909,12 @@ export class MoshimoGame {
             : 55 + Math.random() * (WORLD_SIZE - 110);
         this.hazards.push({
           kind: "meteor",
+          sourceIndex,
           x: tx,
           y: ty,
           angle: 0,
-          radius: 42 + Math.random() * 16,
-          maxRadius: 56,
+          radius: 38 + Math.random() * 14,
+          maxRadius: 52,
           age: -i * 0.14,
           telegraph: 1.05,
           duration: 0.35,
@@ -853,11 +924,12 @@ export class MoshimoGame {
     } else if (attack === "abduction") {
       this.hazards.push({
         kind: "abduction",
+        sourceIndex,
         x: g.x,
         y: g.y,
         angle: 0,
-        radius: 165 + config.giant_entity.scale * 22,
-        maxRadius: 210,
+        radius: 155 + config.giant_entity.scale * 22,
+        maxRadius: 200,
         age: 0,
         telegraph: 0.45,
         duration: 2.1,
@@ -876,9 +948,10 @@ export class MoshimoGame {
         continue;
       }
 
-      if (h.kind === "abduction") {
-        h.x = this.giant.x;
-        h.y = this.giant.y;
+      const sourceGiant = this.giants[h.sourceIndex];
+      if (h.kind === "abduction" && sourceGiant) {
+        h.x = sourceGiant.x;
+        h.y = sourceGiant.y;
       }
 
       const activeAge = h.age - h.telegraph;
@@ -888,7 +961,6 @@ export class MoshimoGame {
             h.exploded = true;
             this.triggerShake(0.45, config.environment.camera_shake ? 9 : 4);
           }
-          // Distance from player to ray
           const cos = Math.cos(h.angle);
           const sin = Math.sin(h.angle);
           const relX = this.px - h.x;
@@ -900,7 +972,6 @@ export class MoshimoGame {
               this.damagePlayer(1, "熱線ビームに焼かれた！");
             }
           }
-          // Destroy buildings along beam
           for (const b of this.buildings) {
             if (b.destroyed) continue;
             const bcx = b.x + b.w / 2 - h.x;
@@ -918,8 +989,9 @@ export class MoshimoGame {
             h.exploded = true;
             this.triggerShake(0.35, config.environment.camera_shake ? 10 : 5);
           }
+          const startR = (sourceGiant?.radius ?? 40) * 0.6;
           const t = activeAge / h.duration;
-          h.radius = this.giant.radius * 0.6 + (h.maxRadius - this.giant.radius * 0.6) * t;
+          h.radius = startR + (h.maxRadius - startR) * t;
           const dist = Math.hypot(this.px - h.x, this.py - h.y);
           if (Math.abs(dist - h.radius) < 18 + this.pRadius * 0.6) {
             const nx = (this.px - h.x) / (dist || 1);
@@ -942,7 +1014,12 @@ export class MoshimoGame {
             this.spawnBurst(h.x, h.y, "#fb923c", 14);
             this.spawnBurst(h.x, h.y, "#fef08a", 6);
             if (Math.hypot(this.px - h.x, this.py - h.y) < h.radius + this.pRadius * 0.6) {
-              this.damagePlayer(1, "落下してきた隕石に直撃した！");
+              this.damagePlayer(
+                1,
+                config.giant_entity.archetype === "insect"
+                  ? "巨大虫の酸液弾に直撃した！"
+                  : "落下してきた弾幕に直撃した！"
+              );
             }
             for (const b of this.buildings) {
               if (b.destroyed) continue;
@@ -1150,7 +1227,6 @@ export class MoshimoGame {
     if (dist > 0.0001) {
       return { nx: dx / dist, ny: dy / dist, overlap: radius - dist };
     }
-    // Center is inside rect; push out along shortest axis
     const left = cx - rect.x;
     const right = rect.x + rect.w - cx;
     const top = cy - rect.y;
@@ -1198,17 +1274,14 @@ export class MoshimoGame {
     ctx.save();
     ctx.scale(scale, scale);
 
-    // Camera shake
     if (this.shakeTime > 0) {
       const mag = this.shakeIntensity * (this.shakeTime / 0.3);
       ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
     }
 
-    // Ground base
     ctx.fillStyle = config.environment.bg_tint_hex;
     ctx.fillRect(-20, -20, WORLD_SIZE + 40, WORLD_SIZE + 40);
 
-    // Subtle dark overlay to guarantee road & entity readability
     ctx.fillStyle = "rgba(10, 15, 25, 0.45)";
     ctx.fillRect(0, 0, WORLD_SIZE, WORLD_SIZE);
 
@@ -1219,7 +1292,7 @@ export class MoshimoGame {
     this.drawCollectibles(ctx);
     this.drawNpcs(ctx, config);
     this.drawPlayer(ctx);
-    this.drawGiant(ctx, config);
+    this.drawGiants(ctx, config);
     this.drawParticles(ctx);
     this.drawWeather(ctx, config);
 
@@ -1246,13 +1319,11 @@ export class MoshimoGame {
       ctx.fillRect(c - roadWidth / 2, 0, roadWidth, WORLD_SIZE);
       ctx.fillRect(0, c - roadWidth / 2, WORLD_SIZE, roadWidth);
     }
-    // Outer ring road
     ctx.fillRect(0, 0, WORLD_SIZE, 28);
     ctx.fillRect(0, WORLD_SIZE - 28, WORLD_SIZE, 28);
     ctx.fillRect(0, 0, 28, WORLD_SIZE);
     ctx.fillRect(WORLD_SIZE - 28, 0, 28, WORLD_SIZE);
 
-    // Center dashed lane markings
     ctx.save();
     ctx.strokeStyle = isIce ? "rgba(224, 242, 254, 0.45)" : "rgba(226, 232, 240, 0.28)";
     ctx.lineWidth = 2;
@@ -1270,7 +1341,6 @@ export class MoshimoGame {
     }
     ctx.restore();
 
-    // Central plaza circle
     ctx.beginPath();
     ctx.arc(400, 400, 46, 0, Math.PI * 2);
     ctx.fillStyle = "rgba(56, 189, 248, 0.12)";
@@ -1307,7 +1377,6 @@ export class MoshimoGame {
   private drawBuildings(ctx: CanvasRenderingContext2D): void {
     for (const b of this.buildings) {
       if (b.destroyed) {
-        // Rubble crater
         ctx.fillStyle = "rgba(15, 23, 42, 0.6)";
         ctx.fillRect(b.x + 4, b.y + 4, b.w - 8, b.h - 8);
         ctx.fillStyle = "rgba(100, 116, 139, 0.35)";
@@ -1316,24 +1385,19 @@ export class MoshimoGame {
         continue;
       }
 
-      // Drop shadow
       ctx.fillStyle = "rgba(0, 0, 0, 0.38)";
       ctx.fillRect(b.x + 5, b.y + 6, b.w, b.h);
 
-      // Wall base
       ctx.fillStyle = b.wallColor;
       ctx.fillRect(b.x, b.y, b.w, b.h);
 
-      // Roof inset
       ctx.fillStyle = b.roofColor;
       ctx.fillRect(b.x + 4, b.y + 4, b.w - 8, b.h - 10);
 
-      // Roof highlight border
       ctx.strokeStyle = "rgba(226, 232, 240, 0.16)";
       ctx.lineWidth = 1.5;
       ctx.strokeRect(b.x + 4, b.y + 4, b.w - 8, b.h - 10);
 
-      // Lit windows along south edge
       if (b.hasWindows) {
         ctx.fillStyle = "rgba(254, 240, 138, 0.55)";
         for (let wx = b.x + 8; wx < b.x + b.w - 10; wx += 12) {
@@ -1362,44 +1426,196 @@ export class MoshimoGame {
     }
   }
 
+  private drawInsectBody(
+    ctx: CanvasRenderingContext2D,
+    r: number,
+    color: string,
+    phase: number,
+    isGiant: boolean
+  ): void {
+    const legSwing = Math.sin(phase) * r * 0.32;
+
+    // 6 jointed legs scurrying
+    ctx.strokeStyle = isGiant ? "#fca5a5" : "#a1a1aa";
+    ctx.lineWidth = Math.max(1.4, r * 0.14);
+    ctx.lineCap = "round";
+    for (const side of [-1, 1]) {
+      for (let leg = -1; leg <= 1; leg++) {
+        const alt = (leg === 0 ? -1 : 1) * side;
+        const swing = legSwing * alt;
+        const baseX = leg * r * 0.35;
+        ctx.beginPath();
+        ctx.moveTo(baseX, side * r * 0.2);
+        ctx.lineTo(baseX + swing * 0.6, side * r * 0.85);
+        ctx.lineTo(baseX + swing * 1.2 + leg * r * 0.18, side * r * 1.22);
+        ctx.stroke();
+      }
+    }
+
+    // Abdomen (rear)
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.62, 0, r * 0.56, r * 0.42, 0, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.24)";
+    ctx.lineWidth = Math.max(1, r * 0.08);
+    ctx.stroke();
+
+    // Thorax (middle)
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 0.36, r * 0.3, 0, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.stroke();
+
+    // Head (front)
+    ctx.beginPath();
+    ctx.arc(r * 0.56, 0, r * 0.34, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.stroke();
+
+    // Mandibles & antennae
+    ctx.strokeStyle = isGiant ? "#fef08a" : "#e4e4e7";
+    ctx.lineWidth = Math.max(1.2, r * 0.11);
+    for (const side of [-1, 1]) {
+      // Antenna
+      ctx.beginPath();
+      ctx.moveTo(r * 0.78, side * r * 0.14);
+      ctx.lineTo(r * 1.18, side * r * 0.48 + legSwing * 0.25);
+      ctx.stroke();
+
+      // Pincer jaw
+      ctx.beginPath();
+      ctx.moveTo(r * 0.82, side * r * 0.12);
+      ctx.lineTo(r * 1.06, side * r * 0.04);
+      ctx.stroke();
+    }
+
+    // Glowing red compound eyes
+    ctx.fillStyle = "#ef4444";
+    ctx.beginPath();
+    ctx.arc(r * 0.66, -r * 0.18, Math.max(1.6, r * 0.12), 0, Math.PI * 2);
+    ctx.arc(r * 0.66, r * 0.18, Math.max(1.6, r * 0.12), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   private drawNpcs(ctx: CanvasRenderingContext2D, config: WhatIfWorldConfig): void {
     const ai = config.npc_behavior.ai_state;
+    const visual = config.npc_behavior.visual;
+
     for (const npc of this.npcs) {
       const bob = Math.sin(npc.phase) * 1.6;
+      const r = npc.radius;
 
       // Shadow
       ctx.beginPath();
-      ctx.ellipse(npc.x, npc.y + npc.radius * 0.7, npc.radius * 0.85, npc.radius * 0.45, 0, 0, Math.PI * 2);
+      ctx.ellipse(npc.x, npc.y + r * 0.7, r * 0.9, r * 0.45, 0, 0, Math.PI * 2);
       ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
       ctx.fill();
 
-      // Body
-      ctx.beginPath();
-      ctx.arc(npc.x, npc.y + bob, npc.radius, 0, Math.PI * 2);
-      ctx.fillStyle = ai === "chase_player" ? "#a3e635" : npc.color;
-      ctx.fill();
-      ctx.strokeStyle = "rgba(15, 23, 42, 0.7)";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      // Eyes / reaction mark
-      if (ai === "panic_flee") {
-        ctx.fillStyle = "#fef08a";
-        ctx.font = "bold 11px sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText("!", npc.x, npc.y - npc.radius - 3);
-      } else if (ai === "chase_player") {
+      if (visual === "insect") {
+        ctx.save();
+        ctx.translate(npc.x, npc.y);
+        ctx.rotate(npc.angle);
+        this.drawInsectBody(ctx, r, npc.color, npc.phase, false);
+        ctx.restore();
+      } else if (visual === "slime") {
+        const squish = 1 + Math.sin(npc.phase) * 0.16;
+        ctx.save();
+        ctx.translate(npc.x, npc.y);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * squish, r / squish, 0, 0, Math.PI * 2);
+        ctx.fillStyle = npc.color;
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.4)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(-r * 0.25, -r * 0.25, r * 0.22, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.65)";
+        ctx.fill();
+        ctx.restore();
+      } else if (visual === "robot") {
+        ctx.save();
+        ctx.translate(npc.x, npc.y);
+        ctx.rotate(npc.angle);
+        ctx.fillStyle = npc.color;
+        ctx.fillRect(-r * 0.85, -r * 0.85, r * 1.7, r * 1.7);
+        ctx.strokeStyle = "#e2e8f0";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(-r * 0.85, -r * 0.85, r * 1.7, r * 1.7);
+        ctx.fillStyle = "#ef4444";
+        ctx.fillRect(r * 0.2, -r * 0.45, r * 0.45, r * 0.9);
+        ctx.restore();
+      } else if (visual === "ufo_mini") {
+        ctx.save();
+        ctx.translate(npc.x, npc.y + bob);
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fillStyle = "#475569";
+        ctx.fill();
+        ctx.strokeStyle = npc.color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.45, 0, Math.PI * 2);
+        ctx.fillStyle = npc.color;
+        ctx.fill();
+        ctx.restore();
+      } else if (visual === "zombie") {
+        ctx.save();
+        ctx.translate(npc.x, npc.y);
+        ctx.rotate(npc.angle);
+        ctx.strokeStyle = npc.color;
+        ctx.lineWidth = Math.max(2.5, r * 0.35);
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(0, -r * 0.65);
+        ctx.lineTo(r * 1.25, -r * 0.45);
+        ctx.moveTo(0, r * 0.65);
+        ctx.lineTo(r * 1.25, r * 0.45);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.9, 0, Math.PI * 2);
+        ctx.fillStyle = npc.color;
+        ctx.fill();
+        ctx.strokeStyle = "rgba(15, 23, 42, 0.7)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
         ctx.fillStyle = "#dc2626";
         ctx.beginPath();
-        ctx.arc(npc.x - npc.radius * 0.3, npc.y + bob - 1, 2, 0, Math.PI * 2);
-        ctx.arc(npc.x + npc.radius * 0.3, npc.y + bob - 1, 2, 0, Math.PI * 2);
+        ctx.arc(r * 0.35, -r * 0.25, 2, 0, Math.PI * 2);
+        ctx.arc(r * 0.35, r * 0.25, 2, 0, Math.PI * 2);
         ctx.fill();
+        ctx.restore();
+      } else {
+        // citizen
+        ctx.beginPath();
+        ctx.arc(npc.x, npc.y + bob, r, 0, Math.PI * 2);
+        ctx.fillStyle = ai === "chase_player" ? "#a3e635" : npc.color;
+        ctx.fill();
+        ctx.strokeStyle = "rgba(15, 23, 42, 0.7)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        if (ai === "panic_flee") {
+          ctx.fillStyle = "#fef08a";
+          ctx.font = "bold 11px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("!", npc.x, npc.y - r - 3);
+        } else if (ai === "chase_player") {
+          ctx.fillStyle = "#dc2626";
+          ctx.beginPath();
+          ctx.arc(npc.x - r * 0.3, npc.y + bob - 1, 2, 0, Math.PI * 2);
+          ctx.arc(npc.x + r * 0.3, npc.y + bob - 1, 2, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
   }
 
   private drawPlayer(ctx: CanvasRenderingContext2D): void {
-    // Pointer move target indicator
     if (this.pointerActive && !this.finished) {
       ctx.save();
       ctx.strokeStyle = "rgba(56, 189, 248, 0.4)";
@@ -1421,19 +1637,16 @@ export class MoshimoGame {
     const blink = this.invulnTimer > 0 && Math.floor(this.invulnTimer * 14) % 2 === 0;
     if (blink) return;
 
-    // Glow
     ctx.beginPath();
     ctx.arc(this.px, this.py, this.pRadius + 8, 0, Math.PI * 2);
     ctx.fillStyle = "rgba(56, 189, 248, 0.25)";
     ctx.fill();
 
-    // Shadow
     ctx.beginPath();
     ctx.ellipse(this.px, this.py + 10, 12, 6, 0, 0, Math.PI * 2);
     ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
     ctx.fill();
 
-    // Player body
     ctx.beginPath();
     ctx.arc(this.px, this.py, this.pRadius, 0, Math.PI * 2);
     ctx.fillStyle = "#38bdf8";
@@ -1442,7 +1655,6 @@ export class MoshimoGame {
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // Direction visor
     const vx = this.px + Math.cos(this.pFacing) * 7;
     const vy = this.py + Math.sin(this.pFacing) * 7;
     ctx.beginPath();
@@ -1451,147 +1663,135 @@ export class MoshimoGame {
     ctx.fill();
   }
 
-  private drawGiant(ctx: CanvasRenderingContext2D, config: WhatIfWorldConfig): void {
-    if (!this.giant.active) return;
-    const g = this.giant;
-    const r = g.radius;
+  private drawGiants(ctx: CanvasRenderingContext2D, config: WhatIfWorldConfig): void {
     const color = config.giant_entity.color_hex;
     const arch = config.giant_entity.archetype;
 
-    ctx.save();
-    ctx.translate(g.x, g.y);
+    for (const g of this.giants) {
+      const r = g.radius;
+      ctx.save();
+      ctx.translate(g.x, g.y);
 
-    // Ground shadow
-    ctx.beginPath();
-    ctx.ellipse(0, r * 0.55, r * 0.95, r * 0.5, 0, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
-    ctx.fill();
-
-    ctx.rotate(g.angle);
-    const sway = Math.sin(g.walkPhase) * 4;
-
-    if (arch === "kaiju") {
-      // Tail
       ctx.beginPath();
-      ctx.moveTo(-r * 0.6, 0);
-      ctx.quadraticCurveTo(-r * 1.4, sway * 3, -r * 1.6, sway * 4);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = r * 0.4;
-      ctx.lineCap = "round";
-      ctx.stroke();
-
-      // Body
-      ctx.beginPath();
-      ctx.arc(0, sway * 0.3, r * 0.9, 0, Math.PI * 2);
-      ctx.fillStyle = color;
+      ctx.ellipse(0, r * 0.55, r * 0.95, r * 0.5, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
       ctx.fill();
-      ctx.strokeStyle = "#0f172a";
-      ctx.lineWidth = 3;
-      ctx.stroke();
 
-      // Dorsal fins
-      ctx.fillStyle = "#7dd3fc";
-      for (let i = -2; i <= 1; i++) {
+      ctx.rotate(g.angle);
+      const sway = Math.sin(g.walkPhase) * 4;
+
+      if (arch === "insect") {
+        this.drawInsectBody(ctx, r, color, g.walkPhase, true);
+      } else if (arch === "kaiju") {
         ctx.beginPath();
-        ctx.moveTo(i * r * 0.32 - 8, 0);
-        ctx.lineTo(i * r * 0.32 + 4, -10);
-        ctx.lineTo(i * r * 0.32 + 4, 10);
+        ctx.moveTo(-r * 0.6, 0);
+        ctx.quadraticCurveTo(-r * 1.4, sway * 3, -r * 1.6, sway * 4);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = r * 0.4;
+        ctx.lineCap = "round";
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(0, sway * 0.3, r * 0.9, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        ctx.fillStyle = "#7dd3fc";
+        for (let i = -2; i <= 1; i++) {
+          ctx.beginPath();
+          ctx.moveTo(i * r * 0.32 - 8, 0);
+          ctx.lineTo(i * r * 0.32 + 4, -10);
+          ctx.lineTo(i * r * 0.32 + 4, 10);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        ctx.fillStyle = "#fef08a";
+        ctx.beginPath();
+        ctx.arc(r * 0.48, -r * 0.28, r * 0.14, 0, Math.PI * 2);
+        ctx.arc(r * 0.48, r * 0.28, r * 0.14, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (arch === "mecha") {
+        ctx.fillStyle = color;
+        ctx.fillRect(-r * 0.75, -r * 0.9, r * 1.5, r * 1.8);
+        ctx.strokeStyle = "#e2e8f0";
+        ctx.lineWidth = 3;
+        ctx.strokeRect(-r * 0.75, -r * 0.9, r * 1.5, r * 1.8);
+
+        ctx.fillStyle = "#334155";
+        ctx.fillRect(r * 0.1, -r * 1.05, r * 0.8, r * 0.32);
+        ctx.fillRect(r * 0.1, r * 0.73, r * 0.8, r * 0.32);
+
+        ctx.fillStyle = "#38bdf8";
+        ctx.fillRect(r * 0.25, -r * 0.38, r * 0.35, r * 0.76);
+      } else if (arch === "ufo") {
+        ctx.rotate(-g.angle + g.walkPhase * 0.7);
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fillStyle = "#475569";
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.5, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.arc(Math.cos(a) * r * 0.76, Math.sin(a) * r * 0.76, r * 0.1, 0, Math.PI * 2);
+          ctx.fillStyle = i % 2 === 0 ? "#fef08a" : "#38bdf8";
+          ctx.fill();
+        }
+      } else if (arch === "meteor") {
+        ctx.rotate(-g.angle + g.walkPhase);
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.15, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(249, 115, 22, 0.32)";
+        ctx.fill();
+
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          const rad = r * (i % 2 === 0 ? 0.95 : 0.72);
+          if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+          else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        }
         ctx.closePath();
+        ctx.fillStyle = color;
         ctx.fill();
-      }
-
-      // Glowing eyes
-      ctx.fillStyle = "#fef08a";
-      ctx.beginPath();
-      ctx.arc(r * 0.48, -r * 0.28, r * 0.14, 0, Math.PI * 2);
-      ctx.arc(r * 0.48, r * 0.28, r * 0.14, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (arch === "mecha") {
-      // Square armored torso & shoulders
-      ctx.fillStyle = color;
-      ctx.fillRect(-r * 0.75, -r * 0.9, r * 1.5, r * 1.8);
-      ctx.strokeStyle = "#e2e8f0";
-      ctx.lineWidth = 3;
-      ctx.strokeRect(-r * 0.75, -r * 0.9, r * 1.5, r * 1.8);
-
-      // Shoulder cannons
-      ctx.fillStyle = "#334155";
-      ctx.fillRect(r * 0.1, -r * 1.05, r * 0.8, r * 0.32);
-      ctx.fillRect(r * 0.1, r * 0.73, r * 0.8, r * 0.32);
-
-      // Head visor
-      ctx.fillStyle = "#38bdf8";
-      ctx.fillRect(r * 0.25, -r * 0.38, r * 0.35, r * 0.76);
-    } else if (arch === "ufo") {
-      ctx.rotate(-g.angle + g.walkPhase * 0.7);
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.fillStyle = "#475569";
-      ctx.fill();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 4;
-      ctx.stroke();
-
-      // Dome
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.5, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
-
-      // Rotating lights
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
+        ctx.strokeStyle = "#fef08a";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = color;
         ctx.beginPath();
-        ctx.arc(Math.cos(a) * r * 0.76, Math.sin(a) * r * 0.76, r * 0.1, 0, Math.PI * 2);
-        ctx.fillStyle = i % 2 === 0 ? "#fef08a" : "#38bdf8";
+        ctx.arc(sway * 2.5, -r * 0.85, r * 0.35, 0, Math.PI * 2);
+        ctx.arc(-sway * 2.5, r * 0.85, r * 0.35, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * 0.65, r * 0.95, 0, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(r * 0.15, 0, r * 0.48, 0, Math.PI * 2);
+        ctx.fillStyle = "#fed7aa";
         ctx.fill();
       }
-    } else if (arch === "meteor") {
-      ctx.rotate(-g.angle + g.walkPhase);
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 1.15, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(249, 115, 22, 0.32)";
-      ctx.fill();
 
-      ctx.beginPath();
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        const rad = r * (i % 2 === 0 ? 0.95 : 0.72);
-        if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
-        else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
-      }
-      ctx.closePath();
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.strokeStyle = "#fef08a";
-      ctx.lineWidth = 3;
-      ctx.stroke();
-    } else {
-      // giant_human
-      // Swinging arms
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.arc(sway * 2.5, -r * 0.85, r * 0.35, 0, Math.PI * 2);
-      ctx.arc(-sway * 2.5, r * 0.85, r * 0.35, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Shoulders
-      ctx.beginPath();
-      ctx.ellipse(0, 0, r * 0.65, r * 0.95, 0, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.strokeStyle = "#0f172a";
-      ctx.lineWidth = 3;
-      ctx.stroke();
-
-      // Head
-      ctx.beginPath();
-      ctx.arc(r * 0.15, 0, r * 0.48, 0, Math.PI * 2);
-      ctx.fillStyle = "#fed7aa";
-      ctx.fill();
+      ctx.restore();
     }
-
-    ctx.restore();
   }
 
   private drawHazards(ctx: CanvasRenderingContext2D, config: WhatIfWorldConfig): void {

@@ -14,6 +14,15 @@ const AI_STATES = [
   "chaos_bounce",
 ] as const;
 
+const NPC_VISUALS = [
+  "citizen",
+  "insect",
+  "zombie",
+  "slime",
+  "robot",
+  "ufo_mini",
+] as const;
+
 const GIANT_ARCHETYPES = [
   "none",
   "kaiju",
@@ -21,6 +30,7 @@ const GIANT_ARCHETYPES = [
   "giant_human",
   "ufo",
   "meteor",
+  "insect",
 ] as const;
 
 const GIANT_ATTACK_TYPES = [
@@ -53,6 +63,9 @@ interface WhatIfWorldConfig {
     ai_state: (typeof AI_STATES)[number];
     speed_multiplier: number;
     scale_multiplier: number;
+    visual: (typeof NPC_VISUALS)[number];
+    count: number;
+    color_hex: string;
   };
   giant_entity: {
     spawn: boolean;
@@ -60,6 +73,7 @@ interface WhatIfWorldConfig {
     color_hex: string;
     attack_type: (typeof GIANT_ATTACK_TYPES)[number];
     scale: number;
+    count: number;
   };
   environment: {
     weather: (typeof WEATHER_TYPES)[number];
@@ -115,6 +129,19 @@ function sanitizeWorldConfig(raw: unknown): WhatIfWorldConfig {
   const attackType = spawn ? pickEnum(giant.attack_type, GIANT_ATTACK_TYPES, "shockwave") : "none";
   const objType = pickEnum(objective.type, OBJECTIVE_TYPES, "survive_time");
   const defaultTarget = objType === "collect_items" ? 8 : 20;
+  const npcVisual = pickEnum(npc.visual, NPC_VISUALS, "citizen");
+  const defaultNpcColor =
+    npcVisual === "insect"
+      ? "#27272a"
+      : npcVisual === "zombie"
+        ? "#84cc16"
+        : npcVisual === "slime"
+          ? "#38bdf8"
+          : npcVisual === "robot"
+            ? "#94a3b8"
+            : npcVisual === "ufo_mini"
+              ? "#c084fc"
+              : "#fde047";
 
   return {
     world_title: sanitizeText(obj.world_title, "不思議なもしもの街", 40),
@@ -132,6 +159,9 @@ function sanitizeWorldConfig(raw: unknown): WhatIfWorldConfig {
       ai_state: pickEnum(npc.ai_state, AI_STATES, "normal"),
       speed_multiplier: clampNumber(npc.speed_multiplier, 0.2, 3.0, 1.0),
       scale_multiplier: clampNumber(npc.scale_multiplier, 0.5, 2.5, 1.0),
+      visual: npcVisual,
+      count: Math.round(clampNumber(npc.count, 10, 65, 25)),
+      color_hex: sanitizeHexColor(npc.color_hex, defaultNpcColor),
     },
     giant_entity: {
       spawn,
@@ -139,6 +169,7 @@ function sanitizeWorldConfig(raw: unknown): WhatIfWorldConfig {
       color_hex: sanitizeHexColor(giant.color_hex, "#ef4444"),
       attack_type: attackType,
       scale: clampNumber(giant.scale, 1.0, 4.0, 2.0),
+      count: spawn ? Math.round(clampNumber(giant.count, 1, 5, 1)) : 0,
     },
     environment: {
       weather: pickEnum(env.weather, WEATHER_TYPES, "clear"),
@@ -162,20 +193,32 @@ function sanitizeWorldConfig(raw: unknown): WhatIfWorldConfig {
 }
 
 const SYSTEM_INSTRUCTION = `あなたは2D見下ろし型アクション箱庭ゲーム「もしもボックス 2D」の世界改変パラメータ生成AIです。
-ユーザーの「もしも○○だったら」という入力を解釈し、ゲームが最も楽しくカオスで納得感のある展開になる JSON (WhatIfWorldConfig) のみを出力してください。
+ユーザーの「もしも○○」という入力を解釈し、ゲームが最も楽しくカオスで納得感のある展開になる JSON (WhatIfWorldConfig) のみを出力してください。
 
 必須ルール:
-1. 実在の版権キャラクター・作品名・企業名・著名人名などの固有名詞が含まれる場合、必ずユーモラスで分かりやすいパロディ名へ変換して world_title / news_headline / description に反映すること（例: ゴジラ→ガジラ、ガンダム→ガンダモ 等）。
+1. 実在の版権キャラクター・作品名・企業名・著名人名などの固有名詞が含まれる場合、必ずユーモラスで分かりやすいパロディ名へ変換して world_title / news_headline / description に反映すること（例: ゴジラ→ガジラ、ガンダム→ガンダモ、地球防衛軍→地球守り隊 等）。
 2. world_title は20文字前後のキャッチーな日本語タイトル、news_headline は臨場感ある緊急速報テロップ（40〜75文字程度）、objective.description は簡潔な日本語クリア条件にすること。
-3. 以下の数値範囲を厳守すること:
+3. 「大量」「大群」「無数」「群れ」「埋め尽くす」といった多数出現の表現がある場合、1体のボスだけにせず必ず大群感を演出すること:
+   - npc_behavior.count を 45〜65 に設定し、適切な npc_behavior.visual を選ぶ:
+     * アリ・蜘蛛・ハチ・虫 → visual="insect", color_hex="#27272a" や "#991b1b" 等
+     * ゾンビ・亡霊 → visual="zombie", color_hex="#84cc16"
+     * スライム・プリン・ゼリー → visual="slime", color_hex="#facc15" や "#38bdf8"
+     * 小型ロボ・ドローン → visual="robot", color_hex="#94a3b8"
+     * UFO軍団 → visual="ufo_mini", color_hex="#c084fc"
+     * 通常の人間・市民 → visual="citizen"
+   - 敵の大群が襲ってくる場合は npc_behavior.ai_state="chase_player"、巨大虫なら scale_multiplier=1.5〜2.2 にする。
+   - さらに親玉・女王個体・複数ボスが似合う場合は giant_entity.count を 2〜4（単体ボスなら 1、不要なら spawn=false & count=0）に設定する。虫の親玉は archetype="insect" を使う。
+4. 数値範囲を厳守すること:
    - physics.friction: 0.7〜0.99（氷・無重力なら 0.96〜0.99、通常は 0.82〜0.88）
-   - physics.bounciness: 0.0〜1.0（スーパーボール・無重力なら 0.85〜1.0）
+   - physics.bounciness: 0.0〜1.0（スーパーボール・無重力・プリンなら 0.80〜1.0）
    - physics.speed_multiplier: 0.3〜3.0
-   - npc_behavior.speed_multiplier: 0.2〜3.0
+   - npc_behavior.speed_multiplier: 0.2〜3.0（大群 chase_player 時は逃げ切れるよう 0.9〜1.35 が快適）
    - npc_behavior.scale_multiplier: 0.5〜2.5
-   - giant_entity.scale: 1.0〜4.0（spawn=false なら archetype="none", attack_type="none"）
+   - npc_behavior.count: 10〜65（通常市民は 25、大群は 45〜65）
+   - giant_entity.scale: 1.0〜4.0（複数体 count>=2 のときは 1.4〜2.4 程度が見やすい）
+   - giant_entity.count: 1〜5（spawn=false なら 0, archetype="none", attack_type="none"）
    - objective.target_value: 3〜60（survive_time / reach_goal は 15〜30秒、collect_items は 5〜12個が目安）
-4. color_hex / bg_tint_hex は必ず #RRGGBB 形式にすること。`;
+5. color_hex / bg_tint_hex は必ず #RRGGBB 形式にすること。`;
 
 const WORLD_CONFIG_SCHEMA: Schema = {
   type: Type.OBJECT,
@@ -197,8 +240,11 @@ const WORLD_CONFIG_SCHEMA: Schema = {
         ai_state: { type: Type.STRING, enum: [...AI_STATES] },
         speed_multiplier: { type: Type.NUMBER },
         scale_multiplier: { type: Type.NUMBER },
+        visual: { type: Type.STRING, enum: [...NPC_VISUALS] },
+        count: { type: Type.INTEGER },
+        color_hex: { type: Type.STRING },
       },
-      required: ["ai_state", "speed_multiplier", "scale_multiplier"],
+      required: ["ai_state", "speed_multiplier", "scale_multiplier", "visual", "count", "color_hex"],
     },
     giant_entity: {
       type: Type.OBJECT,
@@ -208,8 +254,9 @@ const WORLD_CONFIG_SCHEMA: Schema = {
         color_hex: { type: Type.STRING },
         attack_type: { type: Type.STRING, enum: [...GIANT_ATTACK_TYPES] },
         scale: { type: Type.NUMBER },
+        count: { type: Type.INTEGER },
       },
-      required: ["spawn", "archetype", "color_hex", "attack_type", "scale"],
+      required: ["spawn", "archetype", "color_hex", "attack_type", "scale", "count"],
     },
     environment: {
       type: Type.OBJECT,
@@ -329,7 +376,7 @@ function getClientIp(req: VercelRequest): string {
 function buildCacheKey(prompt: string): string {
   const normalized = prompt.normalize("NFKC").trim().toLowerCase();
   const hash = createHash("sha256").update(normalized).digest("hex");
-  return `moshimo:world:v1:${hash}`;
+  return `moshimo:world:v2:${hash}`;
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
@@ -416,7 +463,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   try {
     const ai = new GoogleGenAI({ apiKey });
     const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
-
     const promptSentence = /^(もしも|もし)/.test(prompt) ? prompt : `もしも${prompt}`;
 
     const response = await ai.models.generateContent({

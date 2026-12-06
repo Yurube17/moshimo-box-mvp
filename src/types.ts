@@ -7,13 +7,22 @@ export type NpcAiState =
   | "worship"
   | "chaos_bounce";
 
+export type NpcVisualType =
+  | "citizen"
+  | "insect"
+  | "zombie"
+  | "slime"
+  | "robot"
+  | "ufo_mini";
+
 export type GiantArchetype =
   | "none"
   | "kaiju"
   | "mecha"
   | "giant_human"
   | "ufo"
-  | "meteor";
+  | "meteor"
+  | "insect";
 
 export type GiantAttackType =
   | "none"
@@ -43,6 +52,9 @@ export interface WhatIfWorldConfig {
     ai_state: NpcAiState;
     speed_multiplier: number;
     scale_multiplier: number;
+    visual: NpcVisualType;
+    count: number;
+    color_hex: string;
   };
   giant_entity: {
     spawn: boolean;
@@ -50,6 +62,7 @@ export interface WhatIfWorldConfig {
     color_hex: string;
     attack_type: GiantAttackType;
     scale: number;
+    count: number;
   };
   environment: {
     weather: WeatherType;
@@ -84,6 +97,15 @@ export const AI_STATES: readonly NpcAiState[] = [
   "chaos_bounce",
 ];
 
+export const NPC_VISUALS: readonly NpcVisualType[] = [
+  "citizen",
+  "insect",
+  "zombie",
+  "slime",
+  "robot",
+  "ufo_mini",
+];
+
 export const GIANT_ARCHETYPES: readonly GiantArchetype[] = [
   "none",
   "kaiju",
@@ -91,6 +113,7 @@ export const GIANT_ARCHETYPES: readonly GiantArchetype[] = [
   "giant_human",
   "ufo",
   "meteor",
+  "insect",
 ];
 
 export const GIANT_ATTACK_TYPES: readonly GiantAttackType[] = [
@@ -165,6 +188,19 @@ export function sanitizeWorldConfig(raw: unknown): WhatIfWorldConfig {
   const attackType = spawn ? pickEnum(giant.attack_type, GIANT_ATTACK_TYPES, "shockwave") : "none";
   const objType = pickEnum(objective.type, OBJECTIVE_TYPES, "survive_time");
   const defaultTarget = objType === "collect_items" ? 8 : 20;
+  const npcVisual = pickEnum(npc.visual, NPC_VISUALS, "citizen");
+  const defaultNpcColor =
+    npcVisual === "insect"
+      ? "#27272a"
+      : npcVisual === "zombie"
+        ? "#84cc16"
+        : npcVisual === "slime"
+          ? "#38bdf8"
+          : npcVisual === "robot"
+            ? "#94a3b8"
+            : npcVisual === "ufo_mini"
+              ? "#c084fc"
+              : "#fde047";
 
   return {
     world_title: sanitizeText(obj.world_title, "不思議なもしもの街", 40),
@@ -178,6 +214,9 @@ export function sanitizeWorldConfig(raw: unknown): WhatIfWorldConfig {
       ai_state: pickEnum(npc.ai_state, AI_STATES, "normal"),
       speed_multiplier: clampNumber(npc.speed_multiplier, 0.2, 3.0, 1.0),
       scale_multiplier: clampNumber(npc.scale_multiplier, 0.5, 2.5, 1.0),
+      visual: npcVisual,
+      count: Math.round(clampNumber(npc.count, 10, 65, 25)),
+      color_hex: sanitizeHexColor(npc.color_hex, defaultNpcColor),
     },
     giant_entity: {
       spawn,
@@ -185,6 +224,7 @@ export function sanitizeWorldConfig(raw: unknown): WhatIfWorldConfig {
       color_hex: sanitizeHexColor(giant.color_hex, "#ef4444"),
       attack_type: attackType,
       scale: clampNumber(giant.scale, 1.0, 4.0, 2.0),
+      count: spawn ? Math.round(clampNumber(giant.count, 1, 5, 1)) : 0,
     },
     environment: {
       weather: pickEnum(env.weather, WEATHER_TYPES, "clear"),
