@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0d1117" />
+    <title>もしもボックス 2D</title>
+  </head>
+  <body>
+    <div id="app">
+      <!-- Top HUD -->
+      <header id="hud" class="hud hidden" aria-live="polite">
+        <div class="news-ticker">
+          <span class="news-badge">速報</span>
+          <div class="news-marquee-wrap">
+            <span id="news-headline" class="news-marquee"></span>
+          </div>
+        </div>
+        <div class="hud-bar">
+          <div class="hud-left">
+            <div id="hud-hp" class="hud-hp" aria-label="体力"></div>
+            <div id="hud-objective" class="hud-objective"></div>
+          </div>
+          <div class="hud-right">
+            <div id="hud-progress" class="hud-progress"></div>
+            <button id="btn-change-whatif" class="btn-mini" type="button">別のもしも</button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Square Canvas Stage -->
+      <main id="stage-wrap" class="stage-wrap">
+        <canvas id="game-canvas" width="800" height="800"></canvas>
+        <div id="toast" class="toast hidden" role="status"></div>
+      </main>
+
+      <!-- Start / Prompt Overlay -->
+      <section id="overlay-start" class="overlay" aria-label="もしも入力">
+        <div class="panel">
+          <div class="panel-header">
+            <span class="badge-mode" id="mode-badge">MOCK</span>
+            <h1>もしもボックス 2D</h1>
+            <p class="subtitle">言葉ひとつで2Dの街の物理・住民・巨大脅威を書き換える箱庭ゲーム</p>
+          </div>
+
+          <form id="whatif-form" class="whatif-form">
+            <label for="whatif-input" class="input-label">あなたの「もしも」を入力（60文字以内）</label>
+            <div class="input-row">
+              <span class="input-affix">もしも</span>
+              <input
+                id="whatif-input"
+                type="text"
+                maxlength="60"
+                autocomplete="off"
+                placeholder="例：街に巨大怪獣ガジラが上陸"
+                required
+              />
+              <span class="input-affix">だったら</span>
+            </div>
+            <div class="input-meta">
+              <span id="char-count">0 / 60</span>
+              <span id="form-error" class="form-error"></span>
+            </div>
+            <button id="btn-submit" class="btn-primary" type="submit">この世界線を生成して遊ぶ</button>
+          </form>
+
+          <div class="presets">
+            <div class="presets-label">おすすめプリセット（タップで即スタート）</div>
+            <div id="preset-list" class="preset-list"></div>
+          </div>
+
+          <p class="controls-hint">操作：画面ドラッグ / タッチ移動、または WASD・矢印キー</p>
+        </div>
+      </section>
+
+      <!-- Loading Overlay -->
+      <section id="overlay-loading" class="overlay hidden" aria-live="assertive">
+        <div class="panel panel-compact">
+          <div class="spinner" aria-hidden="true"></div>
+          <h2 id="loading-title">世界線を改変中...</h2>
+          <p id="loading-sub" class="subtitle">物理法則と街のニュースを書き換えています</p>
+        </div>
+      </section>
+
+      <!-- Result Overlay -->
+      <section id="overlay-result" class="overlay hidden" aria-label="リザルト">
+        <div class="panel">
+          <div id="result-badge" class="result-badge">CLEAR</div>
+          <h2 id="result-title" class="result-title"></h2>
+          <p id="result-desc" class="subtitle"></p>
+
+          <div class="result-stats">
+            <div class="stat-box">
+              <span class="stat-label">SCORE</span>
+              <strong id="result-score" class="stat-value">0</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">生存 / 進捗</span>
+              <strong id="result-metric" class="stat-value">-</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">崩壊ビル</span>
+              <strong id="result-buildings" class="stat-value">0</strong>
+            </div>
+          </div>
+
+          <div class="result-actions">
+            <button id="btn-retry" class="btn-primary" type="button">もう一度遊ぶ</button>
+            <button id="btn-share-x" class="btn-x" type="button">Xでシェア</button>
+            <div class="result-sub-actions">
+              <button id="btn-copy-url" class="btn-secondary" type="button">共有URLコピー</button>
+              <button id="btn-new-whatif" class="btn-secondary" type="button">別のもしも</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
