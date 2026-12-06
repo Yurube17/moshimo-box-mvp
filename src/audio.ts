@@ -14,8 +14,66 @@ export class SoundEngine {
   private bgmTimer = 0;
   private bgmScene: BgmScene = "none";
   private bgmStep = 0;
+  private backgroundPaused = false;
+
+  constructor() {
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+          this.pauseForBackground();
+        } else {
+          this.resumeFromBackground();
+        }
+      });
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("pagehide", () => this.pauseForBackground());
+      window.addEventListener("blur", () => this.pauseForBackground());
+      window.addEventListener("pageshow", () => {
+        if (!document.hidden) this.resumeFromBackground();
+      });
+      window.addEventListener("focus", () => {
+        if (!document.hidden) this.resumeFromBackground();
+      });
+    }
+  }
+
+  public pauseForBackground(): void {
+    this.backgroundPaused = true;
+    window.clearTimeout(this.bgmTimer);
+    this.bgmTimer = 0;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setValueAtTime(0, this.ctx.currentTime);
+    }
+    if (this.ctx && this.ctx.state === "running") {
+      void this.ctx.suspend();
+    }
+  }
+
+  public resumeFromBackground(): void {
+    if (!this.backgroundPaused) return;
+    this.backgroundPaused = false;
+    if (this.ctx) {
+      if (this.ctx.state === "suspended") {
+        void this.ctx.resume();
+      }
+      if (this.masterGain) {
+        this.masterGain.gain.setTargetAtTime(
+          this.muted ? 0 : this.volume,
+          this.ctx.currentTime,
+          0.02
+        );
+      }
+    }
+    if (this.bgmScene !== "none" && this.bgmTimer === 0) {
+      this.scheduleNextBgmTick();
+    }
+  }
 
   public unlock(): void {
+    if (typeof document !== "undefined" && !document.hidden && this.backgroundPaused) {
+      this.resumeFromBackground();
+    }
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -47,7 +105,8 @@ export class SoundEngine {
   public setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.015);
+      const targetGain = this.muted || this.backgroundPaused ? 0 : this.volume;
+      this.masterGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.015);
     }
   }
 
@@ -71,7 +130,7 @@ export class SoundEngine {
   }
 
   private scheduleNextBgmTick(): void {
-    if (this.bgmScene === "none") return;
+    if (this.bgmScene === "none" || this.backgroundPaused) return;
     const bpmMap: Record<Exclude<BgmScene, "none">, number> = {
       title: 112,
       game: 132,
@@ -201,7 +260,15 @@ export class SoundEngine {
   }
 
   private ready(): boolean {
-    if (this.muted || !this.ctx || !this.masterGain) return false;
+    if (
+      this.muted ||
+      this.backgroundPaused ||
+      (typeof document !== "undefined" && document.hidden) ||
+      !this.ctx ||
+      !this.masterGain
+    ) {
+      return false;
+    }
     if (this.ctx.state === "suspended") {
       void this.ctx.resume();
     }
